@@ -515,12 +515,24 @@ it.effect.each(
 
 it.effect("refuses an automation whose target thread was deleted", () => {
   const harness = makeHarness();
+  const runDueTasks = Deferred.makeUnsafe<Effect.Effect<void>>();
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
         NodeCrypto.layer,
-        Scheduler.layer,
+        Layer.mock(Scheduler.Scheduler)({
+          register: (_name, work) =>
+            Effect.context<Effect.Services<typeof work>>().pipe(
+              Effect.flatMap((context) =>
+                Deferred.succeed(
+                  runDueTasks,
+                  work.pipe(Effect.provideContext(context), Effect.orDie),
+                ),
+              ),
+              Effect.asVoid,
+            ),
+        }),
         Layer.mock(SecretRequests.SecretRequests)({}),
         ManagedPolicy.layerTest(),
       ),
@@ -552,6 +564,7 @@ it.effect("refuses an automation whose target thread was deleted", () => {
       commandId: CommandId.make("command:missing:delete"),
       threadId,
     });
+    yield* Effect.flatten(Deferred.await(runDueTasks));
     const failure = yield* Effect.flip(tasks.runNow({ id: task.id }));
     assert.equal(failure.message, "Schedule task not found.");
     assert.isFalse((yield* tasks.list()).tasks.some((current) => current.id === task.id));
