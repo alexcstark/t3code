@@ -63,6 +63,8 @@ interface RightPanelFileProps {
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
+import { WorkingPlanPanel, type WorkingPlanPanelProps } from "./WorkingPlanPanel";
+
 export function RightPanelSurfaceContent(props: {
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;
@@ -84,6 +86,7 @@ export function RightPanelSurfaceContent(props: {
   readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
+  readonly workingPlan?: Omit<WorkingPlanPanelProps, "threadRef"> | undefined;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
 }) {
@@ -91,6 +94,14 @@ export function RightPanelSurfaceContent(props: {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "working-plan":
+      return props.workingPlan ? (
+        <WorkingPlanPanel
+          key={scopedThreadKey(threadRef)}
+          threadRef={threadRef}
+          {...props.workingPlan}
+        />
+      ) : null;
     case "preview":
       return (
         <Suspense fallback={null}>

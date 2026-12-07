@@ -4,11 +4,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { WORKING_PLAN_LIMITS, type EnvironmentId } from "@t3tools/contracts";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { useGT } from "gt-react-native";
 import { m } from "../../i18n/messages";
-import { useRef, useState, type ReactNode } from "react";
+import { use, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -16,6 +16,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { WorkingPlanImportContext } from "./WorkingPlanInspector";
 import { CopyTextButton } from "./CopyTextButton";
 
 export function ProposedPlanCard(props: {
@@ -25,6 +26,7 @@ export function ProposedPlanCard(props: {
   readonly renderMarkdown: (text: string) => ReactNode;
 }) {
   const gt = useGT();
+  const workingPlanImport = use(WorkingPlanImportContext);
   const canWrite = useAtomValue(projectEnvironment.writeFile.permissionAtom(props.environmentId));
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
   const inFlight = useRef(false);
@@ -66,7 +68,16 @@ export function ProposedPlanCard(props: {
         <CopyTextButton accessibilityLabel={gt("Copy plan")} text={contents} />
       </View>
       {props.renderMarkdown(stripDisplayedPlanMarkdown(props.markdown))}
-      <View className="flex-row">
+      <View className="flex-row flex-wrap gap-2">
+        {workingPlanImport && (
+          <Button
+            label={workingPlanImport.hasPlan ? gt("Open working plan") : gt("Use as working plan")}
+            disabled={
+              !workingPlanImport.hasPlan && props.markdown.length > WORKING_PLAN_LIMITS.notes
+            }
+            onPress={() => workingPlanImport.open(props.markdown)}
+          />
+        )}
         <Button
           label={saving ? gt("Saving...") : gt("Save to workspace")}
           tone="secondary"

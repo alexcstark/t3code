@@ -283,6 +283,37 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
+  t3_working_plan: McpToolAccess.either(
+    (input) => input.action === "read",
+    McpToolAccess.readsAsCaller(() =>
+      Effect.gen(function* () {
+        const { caller, threads } = yield* readCaller();
+        if (caller === undefined || caller.deletedAt !== null) return yield* unavailable();
+        const workingPlan = yield* threads
+          .getWorkingPlan(caller.id)
+          .pipe(Effect.mapError(unavailable));
+        return { workingPlan: workingPlan ?? null };
+      }),
+    ),
+    McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { caller, threads } = yield* readCaller();
+        if (caller === undefined || caller.deletedAt !== null) return yield* unavailable();
+        const expectedRevision = yield* required(input.expectedRevision, "expectedRevision");
+        const content = yield* required(input.content, "content");
+        const result = yield* threads
+          .dispatch({
+            type: "working-plan.save",
+            commandId: yield* newCommandId(),
+            threadId: caller.id,
+            content,
+            expectedRevision,
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        return { sequence: result.sequence };
+      }),
+    ),
+  ),
   t3_submit_output: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();

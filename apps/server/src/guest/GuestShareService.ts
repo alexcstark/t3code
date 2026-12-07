@@ -69,6 +69,9 @@ import {
   repliesShowImage,
 } from "./guestAttachments.ts";
 
+const isWorkingPlanToolItem = (item: OrchestrationV2TurnItem) =>
+  item.type === "dynamic_tool" && /(?:^|[.:_])t3_working_plan$/u.test(item.toolName ?? "");
+
 const SIGNING_SECRET_NAME = "guest-share-signing-key";
 const SHARE_ID_BYTES = 16;
 const INVITE_SIGNATURE_BYTES = 16;
@@ -523,8 +526,8 @@ const make = Effect.gen(function* () {
   };
 
   /**
-   * The thread as the owner's thread subscription sends it: a bounded snapshot, then the same
-   * wire events, batched the same way. Only the share's own state is added.
+   * Send a bounded conversation snapshot followed by its live events. The owner's Working Plan
+   * and its tool calls belong to the thread workspace outside the shared conversation.
    */
   const stream = Effect.fn("GuestShareService.stream")(function* (session: string) {
     const { thread, share } = yield* authorize(session, "session");
@@ -558,6 +561,12 @@ const make = Effect.gen(function* () {
     const live = orchestrator
       .streamStoredEventsFrom({ threadId: thread.id, afterSequence: snapshot.snapshotSequence })
       .pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type !== "working-plan.updated" &&
+            event.type !== "working-plan.delivery-updated" &&
+            (event.type !== "turn-item.updated" || !isWorkingPlanToolItem(event.payload)),
+        ),
         Stream.map(threadStreamEventItem),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
@@ -583,9 +592,20 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
+    const {
+      workingPlan: _plan,
+      workingPlanDelivery: _delivery,
+      ...projection
+    } = snapshot.projection;
     const openingSnapshot = buildBoundedThreadStreamSnapshot({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: snapshot.projection,
+      projection: {
+        ...projection,
+        turnItems: projection.turnItems.filter((item) => !isWorkingPlanToolItem(item)),
+        visibleTurnItems: projection.visibleTurnItems.filter(
+          (row) => !isWorkingPlanToolItem(row.item),
+        ),
+      },
     });
     const opening: ReadonlyArray<GuestStreamEvent> = [
       { type: "view", view: initialView },
@@ -651,7 +671,7 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null ? yield* unavailable : { thread, item };
+    return item === null || isWorkingPlanToolItem(item) ? yield* unavailable : { thread, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {
@@ -683,11 +703,12 @@ const make = Effect.gen(function* () {
     const page = yield* orchestrator
       .getThreadHistoryPage(thread.id, cursor)
       .pipe(Effect.mapError(() => unavailable));
+    const items = page.items.filter((row) => !isWorkingPlanToolItem(row.item));
     rememberSent(
       share.id,
-      page.items.map((row) => row.item),
+      items.map((row) => row.item),
     );
-    return page;
+    return { ...page, items };
   });
 
   const commandOutput = Effect.fn("GuestShareService.commandOutput")(function* (

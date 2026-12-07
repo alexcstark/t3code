@@ -28,11 +28,13 @@ import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+  CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   isProviderNativeSubagentThread,
   MessageId,
   ThreadId,
+  WORKING_PLAN_LIMITS,
   type ProjectScript,
 } from "@t3tools/contracts";
 import {
@@ -96,7 +98,14 @@ import { useSelectedThreadRequests } from "../../state/use-selected-thread-reque
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
-import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
+import {
+  resolveLatestMergeBackRun,
+  workingPlanSteeringRunId,
+} from "@t3tools/client-runtime/state/thread-workflows";
+import { emptyWorkingPlan, workingPlanSaveFailure } from "@t3tools/client-runtime/working-plan";
+import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
+import { WorkingPlanInspector } from "./WorkingPlanInspector";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { threadEnvironment } from "../../state/threads";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -505,6 +514,9 @@ function ThreadRouteContent(
   // The chosen mode survives thread switches; "route" only applies while the route
   // supplies an inspector, which is also the default whenever it does.
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
+  const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
+  const workingPlanSupported =
+    routeEnvironmentRuntime?.serverConfig?.environment.capabilities.workingPlan === true;
   const previewTarget = props.inspectorPresentation ? undefined : params.inspector;
   const inspectorMode = (() => {
     if (previewTarget) return "preview";
@@ -516,14 +528,23 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    return mode === "files" && selectedThreadCwd === null ? null : mode;
+    if (mode === "files" && selectedThreadCwd === null) return null;
+    if (mode === "working-plan" && !workingPlanSupported) return null;
+    return mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
   useEffect(() => {
     if (previewTarget) revealPreview();
   }, [previewTarget]);
-  const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
+  const workingPlan = selectedThreadDetail?.workingPlan ?? null;
+  const planThreadRef =
+    workingPlanSupported && selectedThreadDetail !== null && selectedThread
+      ? scopeThreadRef(selectedThread.environmentId, selectedThread.id)
+      : null;
+  const saveWorkingPlan = useAtomCommand(orchestrationEnvironment.v2.workingPlanCommand, {
+    reportFailure: false,
+  });
   const routeConnectionState =
     routeEnvironmentRuntime?.connectionState ?? (environmentId ? "available" : connectionState);
   const routeConnectionError = routeEnvironmentRuntime
@@ -595,6 +616,38 @@ function ThreadRouteContent(
       : { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
   const gitActionProgress = useGitActionProgress(gitActionProgressTarget, gitActionThreadRef);
 
+  const openWorkingPlan = () => {
+    navigation.setParams({ inspector: undefined });
+    setChosenInspectorMode("working-plan");
+    showInspector();
+  };
+  const importWorkingPlan = async (markdown: string) => {
+    if (!planThreadRef || (!canOperateThread && !workingPlan)) return;
+    if (!workingPlan) {
+      const result = await saveWorkingPlan({
+        environmentId: planThreadRef.environmentId,
+        input: {
+          threadId: planThreadRef.threadId,
+          type: "working-plan.save",
+          commandId: CommandId.make(uuidv4()),
+          expectedRevision: 0,
+          content: {
+            ...emptyWorkingPlan,
+            goal: (proposedPlanTitle(markdown) ?? "").slice(0, WORKING_PLAN_LIMITS.goal),
+            notes: markdown,
+          },
+        },
+      });
+      if (
+        result._tag !== "Success" &&
+        workingPlanSaveFailure(squashAtomCommandFailure(result)) !== "conflict"
+      ) {
+        Dialog.alert(gt("Could not save plan"));
+        return;
+      }
+    }
+    openWorkingPlan();
+  };
   const handleOpenGitInspector = () => {
     navigation.setParams({ inspector: undefined });
     setChosenInspectorMode("git");
@@ -679,6 +732,24 @@ function ThreadRouteContent(
               : []),
             { key: "files", render: renderFilesInspector, prewarm: true },
             { key: "git", render: renderGitInspector, prewarm: true },
+            ...(planThreadRef
+              ? [
+                  {
+                    key: "working-plan",
+                    render: () => (
+                      <WorkingPlanInspector
+                        key={scopedThreadKey(planThreadRef.environmentId, planThreadRef.threadId)}
+                        threadRef={planThreadRef}
+                        plan={workingPlan}
+                        delivery={selectedThreadDetail?.workingPlanDelivery ?? null}
+                        targetRunId={workingPlanSteeringRunId(selectedThreadDetail)}
+                        canEdit={canOperateThread}
+                        onClose={toggleAuxiliaryPane}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...(props.renderInspector ? [{ key: "route", render: props.renderInspector }] : []),
           ],
         };
@@ -1050,9 +1121,18 @@ function ThreadRouteContent(
                 hasThreadCwd={selectedThreadCwd !== null}
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
+                onOpenWorkingPlan={planThreadRef ? openWorkingPlan : undefined}
                 onReturnToThread={props.onReturnToThread}
               />
             )
+          }
+          workingPlanImport={
+            !props.inspectorPresentation && planThreadRef && (canOperateThread || workingPlan)
+              ? {
+                  hasPlan: workingPlan !== null,
+                  open: (markdown) => void importWorkingPlan(markdown),
+                }
+              : null
           }
           systemPrompt={selectedThreadDetail?.thread.systemPrompt}
           canOperateThread={canOperateThread}

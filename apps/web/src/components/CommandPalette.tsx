@@ -1,3 +1,4 @@
+import { ListChecks } from "lucide-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { decodeMsg, msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -1421,6 +1422,26 @@ function OpenCommandPaletteDialog(props: {
       description: gt("An agent investigates a T3 Code problem and helps file an issue"),
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
+    });
+  }
+
+  if (
+    previewPanelThreadRef !== null &&
+    environments.some(
+      (environment) =>
+        environment.environmentId === previewPanelThreadRef.environmentId &&
+        environment.serverConfig?.environment.capabilities.workingPlan === true,
+    )
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "open-working-plan",
+      title: gt("Open working plan"),
+      searchTerms: ["plan", "steps", "checklist", "notes"],
+      icon: <ListChecks className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(previewPanelThreadRef, "working-plan");
+      },
     });
   }
 

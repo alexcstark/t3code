@@ -97,6 +97,24 @@ function resolveThreadProviderSession(projection: Projection): ProviderSession |
   );
 }
 
+export function workingPlanSteeringRunId(projection: Projection | null) {
+  if (projection === null) return null;
+  const run = resolveActiveThreadRun(projection);
+  if (!run || run.status !== "running" || run.freshContext) return null;
+  const turns = resolveThreadProviderSession(projection)?.capabilities.turns;
+  return turns?.supportsActiveSteering &&
+    threadCanSteer(projection, {
+      activeRunId: run.id,
+      compactCommandIsActive: false,
+      compactionRunning: false,
+    }) &&
+    projection.providerTurns.some(
+      (turn) => turn.runAttemptId === run.activeAttemptId && turn.status === "running",
+    )
+    ? run.id
+    : null;
+}
+
 export function threadSteersDuringCompaction(projection: Projection | null | undefined): boolean {
   if (projection == null) return false;
   return (

@@ -327,6 +327,34 @@ export const layerExecutor: Layer.Layer<
                 ),
               );
           }
+          case "provider-turn.working-plan": {
+            const request = effect.request;
+            return providerTurnControl
+              .steerWorkingPlan({ threadId: effect.threadId, ...request })
+              .pipe(
+                Effect.flatMap((status) =>
+                  threads.dispatch({
+                    type: "working-plan.delivery.finish",
+                    commandId: CommandId.make(`command:working-plan-delivered:${effect.id}`),
+                    threadId: effect.threadId,
+                    delivery: {
+                      revision: request.plan.revision,
+                      targetRunId: request.runId,
+                      status,
+                    },
+                  }),
+                ),
+                Effect.asVoid,
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationEffectExecutionError({
+                      effectId: effect.id,
+                      effectType: request.type,
+                      cause,
+                    }),
+                ),
+              );
+          }
           case "provider-turn.steer":
             return providerTurnControl
               .steer({

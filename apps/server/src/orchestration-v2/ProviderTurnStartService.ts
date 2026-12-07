@@ -67,6 +67,7 @@ import {
   isSlashCommandMessage,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
+import { formatWorkingPlan } from "./workingPlanContext.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -2132,6 +2133,51 @@ export const layer: Layer.Layer<
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
+      const startWithWorkingPlan = Effect.fn("ProviderTurnStartService.startWithWorkingPlan")(
+        function* (turnInput: Parameters<typeof session.startTurn>[0]) {
+          const { workingPlan } = yield* projectionStore.getWorkingPlan(input.threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: session.driver,
+                  threadId: projection.thread.id,
+                  providerThreadId: providerThread.id,
+                  runId: run.id,
+                  cause,
+                }),
+            ),
+          );
+          if (workingPlan === undefined) return yield* session.startTurn(turnInput);
+          const planText = formatWorkingPlan(
+            workingPlan,
+            PROVIDER_SEND_TURN_MAX_INPUT_CHARS - turnInput.message.text.length - 128,
+          );
+          if (planText === "") return yield* session.startTurn(turnInput);
+
+          yield* projectionStore
+            .recordWorkingPlanBaseline(input.threadId, run.id, workingPlan)
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not record the starting working plan", {
+                  threadId: input.threadId,
+                  runId: run.id,
+                  cause,
+                }),
+              ),
+            );
+          const text = withInlineContext(planText, turnInput.message.text);
+          return yield* session.startTurn({
+            ...turnInput,
+            message: { ...turnInput.message, text },
+            inlineContextLength:
+              (turnInput.inlineContextLength ?? 0) + text.length - turnInput.message.text.length,
+          });
+        },
+      );
+      const turnSession =
+        run.freshContext === true || slashCommand || isProviderCommand(providerMessage)
+          ? session
+          : { ...session, startTurn: startWithWorkingPlan };
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
@@ -2152,7 +2198,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? session.compactThread! : turnSession.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || slashCommand
@@ -2271,8 +2317,8 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        ? makeDeliverySession(turnSession, startWithHandoffs)
+        : turnSession;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

@@ -65,15 +65,25 @@ it.effect.each(
       [true, "settled only"],
       [false, "during continuation"],
       ["question", "during delivery"],
+      ["working plan", "during delivery"],
+      ["working plan", "after delivery"],
+      ["working plan", "before dispatch"],
     ] as const
   ).map(([kind, timing]) => ({
     mailbox: kind === true,
     question: kind === "question",
+    workingPlan: kind === "working plan",
     timing,
     label:
-      kind === "question" ? "delegated task question" : kind ? "mailbox notification" : "steering",
+      kind === "question"
+        ? "delegated task question"
+        : kind === "working plan"
+          ? kind
+          : kind
+            ? "mailbox notification"
+            : "steering",
   })),
-)("delivers $label when completion wins $timing", ({ mailbox, question, timing }) =>
+)("delivers $label when completion wins $timing", ({ mailbox, question, timing, workingPlan }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
     const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
@@ -81,6 +91,7 @@ it.effect.each(
     const steerEntered = yield* Deferred.make<void>();
     const rejectSteer = yield* Deferred.make<void>();
     let steerCalls = 0;
+    let steeredText = "";
     const capabilities = {
       ...CodexProviderCapabilitiesV2,
       turns: {
@@ -159,6 +170,7 @@ it.effect.each(
             steerTurn: (turn) =>
               Effect.gen(function* () {
                 steerCalls += 1;
+                steeredText = turn.message.text;
                 if (timing === "after delivery" || timing === "during continuation") return;
                 yield* Deferred.succeed(steerEntered, undefined);
                 yield* Deferred.await(rejectSteer);
@@ -202,6 +214,15 @@ it.effect.each(
         createdBy: "user",
         creationSource: "web",
       });
+      const saveWorkingPlan = (expectedRevision: number, goal: string) =>
+        orchestrator.dispatch({
+          type: "working-plan.save",
+          commandId: CommandId.make(`plan:${expectedRevision}:${goal}`),
+          threadId,
+          expectedRevision,
+          content: { goal, steps: [], summary: "", notes: "" },
+        });
+      if (workingPlan) yield* saveWorkingPlan(0, "Test the web flow");
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("first"),
@@ -219,6 +240,14 @@ it.effect.each(
       yield* worker.drain();
       yield* Fiber.join(running);
       const first = started[0]!;
+      if (workingPlan) {
+        assert.include(first.message.text, "Goal: Test the web flow");
+        yield* saveWorkingPlan(1, "Test the mobile flow first");
+        const staleSave = yield* saveWorkingPlan(1, "This edit is stale").pipe(Effect.flip);
+        assert.equal(staleSave._tag, "OrchestratorDispatchError");
+        if (staleSave._tag === "OrchestratorDispatchError")
+          assert.equal(staleSave.code, "working_plan_conflict");
+      }
       const messageId = MessageId.make("message:steering");
       const taskId = NodeId.make("task:mailbox");
       if (mailbox) {
@@ -292,46 +321,54 @@ it.effect.each(
           ],
         });
       }
-      const dispatchSteer = orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("steer"),
-        threadId,
-        messageId,
-        text: "fix the popover",
-        attachments: [
-          {
-            type: "image",
-            id: "steering-screenshot",
-            name: "image.png",
-            mimeType: "image/png",
-            sizeBytes: 10,
-          },
-        ],
-        dispatchMode:
-          mailbox || question
-            ? { type: "queue_after_active" }
-            : { type: "steer_active", targetRunId: first.runId },
-        createdBy: mailbox || question ? "agent" : "user",
-        creationSource: mailbox || question ? "server" : "web",
-        ...(question
-          ? {
-              notification: {
-                source: { kind: "delegated_task", taskIds: [taskId] },
-                outcome: "updated",
-                summary: "Delegated task has a question",
+      const dispatchSteer = workingPlan
+        ? orchestrator.dispatch({
+            type: "working-plan.deliver",
+            commandId: CommandId.make("steer-plan"),
+            threadId,
+            revision: 2,
+            targetRunId: first.runId,
+          })
+        : orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("steer"),
+            threadId,
+            messageId,
+            text: "fix the popover",
+            attachments: [
+              {
+                type: "image",
+                id: "steering-screenshot",
+                name: "image.png",
+                mimeType: "image/png",
+                sizeBytes: 10,
               },
-            }
-          : {}),
-        ...(mailbox
-          ? {
-              delegatedCompletion: {
-                parentRunId: first.runId,
-                generation: 1,
-                taskIds: [taskId],
-              },
-            }
-          : {}),
-      });
+            ],
+            dispatchMode:
+              mailbox || question
+                ? { type: "queue_after_active" }
+                : { type: "steer_active", targetRunId: first.runId },
+            createdBy: mailbox || question ? "agent" : "user",
+            creationSource: mailbox || question ? "server" : "web",
+            ...(question
+              ? {
+                  notification: {
+                    source: { kind: "delegated_task", taskIds: [taskId] },
+                    outcome: "updated",
+                    summary: "Delegated task has a question",
+                  },
+                }
+              : {}),
+            ...(mailbox
+              ? {
+                  delegatedCompletion: {
+                    parentRunId: first.runId,
+                    generation: 1,
+                    taskIds: [taskId],
+                  },
+                }
+              : {}),
+          });
       if (timing !== "before dispatch") yield* dispatchSteer;
       if (timing === "during continuation") {
         const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -360,6 +397,29 @@ it.effect.each(
       const delivery =
         timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
+      if (workingPlan && delivery !== null) {
+        yield* saveWorkingPlan(2, "Keep this edit for the next turn");
+        yield* orchestrator.dispatch({
+          type: "working-plan.deliver",
+          commandId: CommandId.make("duplicate-steer-for-plan-revision"),
+          threadId,
+          revision: 2,
+          targetRunId: first.runId,
+        });
+        const newerDelivery = yield* orchestrator
+          .dispatch({
+            type: "working-plan.deliver",
+            commandId: CommandId.make("steer-new-plan-revision"),
+            threadId,
+            revision: 3,
+            targetRunId: first.runId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(newerDelivery._tag, "OrchestratorDispatchError");
+        if (newerDelivery._tag === "OrchestratorDispatchError") {
+          assert.equal(newerDelivery.code, "working_plan_delivery_pending");
+        }
+      }
       const completed = yield* watch(
         (event) =>
           event.type === "run.updated" &&
@@ -387,6 +447,53 @@ it.effect.each(
       if (delivery !== null) {
         yield* Deferred.succeed(rejectSteer, undefined);
         yield* Fiber.join(delivery);
+      }
+      if (workingPlan) {
+        if (timing === "before dispatch") yield* dispatchSteer;
+        yield* worker.drain();
+        const snapshot = yield* orchestrator.getThreadSnapshot(threadId);
+        const savedRevision = delivery === null ? 2 : 3;
+        assert.equal(
+          snapshot.projection.workingPlan?.content.goal,
+          delivery === null ? "Test the mobile flow first" : "Keep this edit for the next turn",
+        );
+        assert.equal(snapshot.projection.workingPlan?.revision, savedRevision);
+        assert.equal(
+          snapshot.projection.workingPlanDelivery?.status,
+          timing === "after delivery" ? "sent" : "next_turn",
+        );
+        assert.lengthOf(snapshot.projection.runs, 1);
+        assert.lengthOf(snapshot.projection.messages, 1);
+        if (timing === "before dispatch") assert.equal(steerCalls, 0);
+        else {
+          assert.equal(steerCalls, 1);
+          assert.include(steeredText, "Changes since revision 1");
+          assert.include(steeredText, "Goal updated.");
+          assert.include(steeredText, "Goal: Test the mobile flow first");
+        }
+        const nextRunning = yield* watch(
+          (event) =>
+            event.type === "provider-turn.updated" &&
+            event.payload.status === "running" &&
+            event.payload.runAttemptId !== first.attemptId,
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("next"),
+          threadId,
+          messageId: MessageId.make("message:next"),
+          text: "continue",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* saveWorkingPlan(savedRevision, "Verify the mobile flow before shipping");
+        yield* orchestrator.resumeQueuedRuns;
+        yield* worker.drain();
+        yield* Fiber.join(nextRunning);
+        assert.include(started[1]?.message.text, "Goal: Verify the mobile flow before shipping");
+        return;
       }
       if (delivery !== null && !question) {
         const requeued = yield* orchestrator.getThreadProjection(threadId);

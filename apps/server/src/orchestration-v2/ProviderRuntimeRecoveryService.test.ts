@@ -933,6 +933,7 @@ it.effect(
         "provider-turn.start",
         "provider-turn.interrupt",
         "provider-turn.steer",
+        "provider-turn.working-plan",
         "provider-turn.restart",
         "runtime-request.respond",
       ]);

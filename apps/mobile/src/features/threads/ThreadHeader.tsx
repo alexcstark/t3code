@@ -23,6 +23,7 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onOpenWorkingPlan?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -44,6 +45,16 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  if (props.onOpenWorkingPlan) {
+    const planVisible = props.inspectorMode === "working-plan" && panes.auxiliaryPaneVisible;
+    actions.push({
+      accessibilityLabel: planVisible ? gt("Close working plan") : gt("Open working plan"),
+      icon: "doc.text",
+      selected: planVisible,
+      separateBackground: false,
+      onPress: planVisible ? toggleAuxiliaryPane : props.onOpenWorkingPlan,
+    });
+  }
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (
