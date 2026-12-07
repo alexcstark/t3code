@@ -1285,6 +1285,7 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
     const parentId = ThreadId.make("side-chat-close-parent");
     const unused = ThreadId.make("side-chat-close-unused");
     const used = ThreadId.make("side-chat-close-used");
+    const planOnly = ThreadId.make("side-chat-close-with-plan");
     yield* createParent(parentId);
     yield* writeParentRun({
       threadId: parentId,
@@ -1296,6 +1297,14 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
     });
     yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
     yield* forkSideChat("side-chat-close-fork-used", parentId, used);
+    yield* forkSideChat("side-chat-close-fork-with-plan", parentId, planOnly);
+    yield* orchestrator.dispatch({
+      type: "working-plan.save",
+      commandId: CommandId.make("save-side-chat-plan"),
+      threadId: planOnly,
+      expectedRevision: 0,
+      content: { goal: "Keep this plan after closing the tab", summary: "", notes: "", steps: [] },
+    });
     yield* askSideChat(used, "side-chat-close-used-message");
     const close = (threadId: ThreadId) =>
       orchestrator.dispatch({
@@ -1307,6 +1316,10 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
 
     yield* close(unused);
     yield* close(used);
+    yield* close(planOnly);
+    const saved = yield* orchestrator.getThreadProjection(planOnly);
+    assert.isNull(saved.thread.deletedAt);
+    assert.equal(saved.workingPlan?.content.goal, "Keep this plan after closing the tab");
     assert.isNotNull((yield* orchestrator.getThreadProjection(unused)).thread.deletedAt);
     assert.isNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
 
@@ -1316,6 +1329,9 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
       threadId: parentId,
     });
     assert.isNotNull((yield* orchestrator.getThreadProjection(used)).thread.deletedAt);
+    const deletion = yield* orchestrator.getThreadProjection(planOnly);
+    assert.isNotNull(deletion.thread.deletedAt);
+    assert.isUndefined(deletion.workingPlan);
     const orphan = yield* forkSideChat(
       "side-chat-close-orphan",
       parentId,

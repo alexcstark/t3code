@@ -294,6 +294,10 @@ export function applyOrchestrationV2ProjectionEvent(
   const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
   const base = { ...projection, updatedAt: event.occurredAt };
   switch (event.type) {
+    case "working-plan.updated":
+      return { ...base, workingPlan: event.payload.workingPlan };
+    case "working-plan.delivery-updated":
+      return { ...base, workingPlanDelivery: event.payload.workingPlanDelivery };
     case "thread.pull-request-link-updated":
       return {
         ...base,

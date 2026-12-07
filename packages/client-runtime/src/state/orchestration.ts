@@ -146,6 +146,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       }),
     }),
     v2: {
+      workingPlanCommand: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:orchestration-v2:working-plan-command",
+        tag: ORCHESTRATION_V2_WS_METHODS.workingPlanCommand,
+      }),
       dispatchCommand: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:orchestration-v2:dispatch-command",
         tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,

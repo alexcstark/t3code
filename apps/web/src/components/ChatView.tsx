@@ -108,6 +108,7 @@ import {
   getVisibleQueuedThreadRuns,
   threadCanSteer,
   threadSupportsProviderHandoff,
+  workingPlanSteeringRunId,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import { HandoffRow } from "./chat/V2LifecycleRow";
@@ -1346,6 +1347,19 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  const supportsWorkingPlan = serverConfig?.environment.capabilities.workingPlan === true;
+  const savedWorkingPlan = serverProjection?.workingPlan ?? null;
+  const workingPlanTargetRunId = workingPlanSteeringRunId(serverProjection);
+  const openWorkingPlan = useStableCallback(() => {
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "working-plan");
+  });
+  const hasSavedWorkingPlan = savedWorkingPlan !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the persisted panel once when the server first supplies a thread's working plan
+  useEffect(() => {
+    if (activeThreadRef && supportsWorkingPlan && hasSavedWorkingPlan && !embedded) {
+      useRightPanelStore.getState().revealNewWorkingPlan(activeThreadRef);
+    }
+  }, [activeThreadRef, supportsWorkingPlan, hasSavedWorkingPlan, embedded]);
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -1399,7 +1413,11 @@ export default function ChatView(props: ChatViewProps) {
   // rule out a started thread: one whose machine is offline never loads its
   // messages, so it would otherwise be offered a machine picker that does nothing.
   const canChangeEnvironment =
-    hasMultipleEnvironments && !envLocked && draftId !== null && !draftThread?.promotedTo;
+    hasMultipleEnvironments &&
+    !envLocked &&
+    draftId !== null &&
+    !draftThread?.promotedTo &&
+    savedWorkingPlan === null;
 
   const loadBalancingSettings = useClientSettings((settings) => ({
     loadBalancingEnabled: settings.loadBalancingEnabled,
@@ -1410,6 +1428,7 @@ export default function ChatView(props: ChatViewProps) {
     draftId &&
     !envLocked &&
     canAutoBalanceEnvironments &&
+    savedWorkingPlan === null &&
     loadBalancingSettings.loadBalancingEnabled &&
     draftThread?.environmentSelection !== "manual" &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
@@ -2383,7 +2402,9 @@ export default function ChatView(props: ChatViewProps) {
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
       ? (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
-        activeProjectSettings.settings.newWorktreesStartFromOrigin)
+        (draftThread
+          ? (draftThread.startFromOrigin ?? false)
+          : activeProjectSettings.settings.newWorktreesStartFromOrigin))
       : false;
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject);
   const workspaceModesOffered = offersWorkspaceModes({
@@ -2400,9 +2421,10 @@ export default function ChatView(props: ChatViewProps) {
   // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
   const worktreeRepositories = resolveWorktreeRepositorySelection({
     choices: worktreeRepositoryChoices.choices,
-    chosen: isLocalDraftThread
-      ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
-      : undefined,
+    chosen:
+      draftThread && (isLocalDraftThread || canOverrideServerThreadEnvMode)
+        ? (draftThread.worktreeRepositories ?? rememberedWorktreeRepositories)
+        : undefined,
   }).strategyRepositories;
   const localCheckoutBranchMismatch = isServerThread
     ? resolveLocalCheckoutBranchMismatch({
@@ -3481,6 +3503,32 @@ export default function ChatView(props: ChatViewProps) {
             : undefined,
       }}
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      workingPlan={
+        supportsWorkingPlan
+          ? {
+              plan: savedWorkingPlan,
+              delivery: serverProjection?.workingPlanDelivery ?? null,
+              targetRunId: isCompacting && !canSteer ? null : workingPlanTargetRunId,
+              canEdit: canOperateThread,
+              ready: isLocalDraftThread || serverProjection !== null,
+              draftThread: isLocalDraftThread
+                ? {
+                    threadId: activeThread.id,
+                    projectId: activeThread.projectId,
+                    title: activeThread.title,
+                    modelSelection: composerSelectedModelSelection ?? activeThread.modelSelection,
+                    runtimeMode,
+                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    branch: activeThread.branch,
+                    worktreePath: activeThread.worktreePath,
+                    ...(draftThread?.systemPrompt
+                      ? { systemPrompt: draftThread.systemPrompt }
+                      : {}),
+                  }
+                : undefined,
+            }
+          : undefined
+      }
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
@@ -3500,7 +3548,7 @@ export default function ChatView(props: ChatViewProps) {
     threadPanelPresentation,
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
-    rightPanelAvailable: activeProject !== null,
+    rightPanelAvailable: activeProject !== null || supportsWorkingPlan,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
@@ -4286,6 +4334,7 @@ export default function ChatView(props: ChatViewProps) {
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
+          onAddWorkingPlan={supportsWorkingPlan ? openWorkingPlan : undefined}
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}

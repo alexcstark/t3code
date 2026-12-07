@@ -493,6 +493,64 @@ const writeItem = (
     return TurnItemId.make(id);
   });
 
+it.effect("keeps the working plan and its tool calls private on a shared thread", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const content = { goal: "", summary: "", notes: "Private planning notes", steps: [] };
+    const save = (expectedRevision: number) =>
+      orchestrator.dispatch({
+        type: "working-plan.save",
+        commandId: CommandId.make(`save-plan:${expectedRevision}`),
+        expectedRevision,
+        threadId,
+        content,
+      });
+    const deliver = (revision: number) =>
+      orchestrator.dispatch({
+        type: "working-plan.deliver",
+        commandId: CommandId.make(`deliver-plan:${revision}`),
+        threadId,
+        revision,
+        targetRunId: RunId.make("ended-run"),
+      });
+    const privateTool = {
+      type: "dynamic_tool",
+      status: "completed",
+      toolName: "mcp__t3-code__t3_working_plan",
+      input: { action: "read" },
+      output: { workingPlan: { revision: 1, content } },
+    } as const;
+    yield* save(0);
+    yield* deliver(1);
+    const itemId = yield* writeItem("item:private-plan", privateTool);
+    const events = yield* guestShares.stream(token);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.item(token, itemId))));
+    yield* save(1);
+    yield* deliver(2);
+    yield* writeItem("item:private-plan-live", {
+      ...privateTool,
+      toolName: "t3-code.t3_working_plan",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-after-plan"),
+      threadId,
+    });
+    const received = Array.from(yield* Stream.runCollect(events));
+    const opening = received[1];
+    if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
+      return assert.fail("Expected the thread snapshot second.");
+    }
+    assert.isUndefined(opening.item.projection.workingPlan);
+    assert.isUndefined(opening.item.projection.workingPlanDelivery);
+    assert.notInclude(JSON.stringify(received), "Private planning notes");
+    assert.notInclude(JSON.stringify(received), "item:private-plan");
+    assert.notInclude(JSON.stringify(received), "working-plan.delivery-updated");
+    assert.equal(received.at(-1)?.type, "ended");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("gives the guest a command's detail and output, but no file diffs", () =>
   Effect.gen(function* () {
     const { guestShares, credential } = yield* shareThread;

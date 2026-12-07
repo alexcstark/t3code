@@ -47,6 +47,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileDiff,
+  ListChecks,
   Files,
   Globe2,
   MessagesSquare,
@@ -153,6 +154,7 @@ export interface RightPanelTabsProps {
   onAddBrowserInProfile: (profileId: string) => void;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddWorkingPlan?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -339,6 +341,7 @@ function RightPanelEmptyState(props: {
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   onAddTerminal: () => void;
   onAddDiff: () => void;
+  onAddWorkingPlan?: (() => void) | undefined;
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
@@ -417,6 +420,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddWorkingPlan
+      ? [
+          {
+            label: msg("Working Plan"),
+            icon: ListChecks,
+            shortcut: "W",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddWorkingPlan,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -600,6 +615,8 @@ function surfaceTitle(
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
+    case "working-plan":
+      return resolve(msg("Working Plan"));
     case "diff":
       return resolve(msg("Diff"));
     case "files":
@@ -693,6 +710,8 @@ function SurfaceIcon({
   switch (surface.kind) {
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
+    case "working-plan":
+      return <ListChecks className="size-3 shrink-0" />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
@@ -1259,6 +1278,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddWorkingPlan
+      ? [
+          {
+            label: msg("Working Plan"),
+            icon: ListChecks,
+            shortcut: "W",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddWorkingPlan,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1688,6 +1719,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             browserProfiles={browserProfiles}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
+            onAddWorkingPlan={props.onAddWorkingPlan}
             onAddFiles={props.onAddFiles}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}

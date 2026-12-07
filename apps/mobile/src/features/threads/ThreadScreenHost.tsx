@@ -8,6 +8,7 @@ import {
 } from "react";
 import { View } from "react-native";
 
+import { WorkingPlanImportContext } from "./WorkingPlanInspector";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ThreadDetailScreen, type ThreadDetailScreenProps } from "./ThreadDetailScreen";
 
@@ -38,7 +39,14 @@ function ThreadScreenOutlet() {
   const store = useContext(ThreadScreenContext)!;
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (content === null) return null;
-  const body = "props" in content ? <ThreadDetailScreen {...content.props} /> : content.fallback;
+  const body =
+    "props" in content ? (
+      <WorkingPlanImportContext value={content.props.workingPlanImport ?? null}>
+        <ThreadDetailScreen {...content.props} />
+      </WorkingPlanImportContext>
+    ) : (
+      content.fallback
+    );
   return (
     <>
       {"props" in content ? content.props.header : content.header}

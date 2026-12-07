@@ -1,3 +1,4 @@
+import type { WorkingPlanImportAction } from "./WorkingPlanInspector";
 import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -235,6 +236,7 @@ import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 
 export interface ThreadDetailScreenProps {
+  readonly workingPlanImport?: WorkingPlanImportAction | null;
   readonly header?: React.ReactNode;
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */

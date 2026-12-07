@@ -166,6 +166,45 @@ describe("RPC scope middleware", () => {
   );
 });
 
+it.effect("requires permission to edit a working plan", () =>
+  Effect.gen(function* () {
+    const tag = ORCHESTRATION_V2_WS_METHODS.workingPlanCommand;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+      ),
+    );
+    const saves: Array<string> = [];
+    const handler = group.toLayerHandler(tag, (command) =>
+      Effect.sync(() => {
+        saves.push(command.commandId);
+        return { sequence: 1 };
+      }),
+    );
+    const save = {
+      type: "working-plan.save" as const,
+      commandId: CommandId.make("save-plan"),
+      threadId: ThreadId.make("thread"),
+      expectedRevision: 0,
+      content: { goal: "Verify the mobile flow", summary: "", notes: "", steps: [] },
+    };
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    expect(yield* reader[tag](save).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthOrchestrationOperateScope,
+    });
+    expect(saves).toEqual([]);
+
+    const writer = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationOperateScope]))),
+    );
+    expect(yield* writer[tag](save)).toEqual({ sequence: 1 });
+    expect(saves).toEqual([save.commandId]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
     const tested = [WS_METHODS.issuesList, WS_METHODS.issuesComment] as const;

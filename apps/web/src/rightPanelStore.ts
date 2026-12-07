@@ -29,6 +29,7 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  "working-plan",
   "issue",
   "thread",
   "linked-thread",
@@ -88,6 +89,7 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
+  | { id: "working-plan"; kind: "working-plan" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -157,6 +159,7 @@ export interface ThreadRightPanelState {
   dismissedDeviceSurfaceIds?: string[];
   maximized?: true;
   proactiveDiffTurnId?: RunId;
+  workingPlanSeen?: true;
 }
 
 export interface ThreadPanelVisibility {
@@ -192,6 +195,7 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  revealNewWorkingPlan: (ref: ScopedThreadRef) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -291,6 +295,8 @@ const singletonSurface = (
   >,
 ): RightPanelSurface => {
   switch (kind) {
+    case "working-plan":
+      return { id: "working-plan", kind };
     case "diff":
       return { id: "diff", kind };
     case "files":
@@ -438,7 +444,8 @@ const updateThreadStateMap = (
     next.activeSurfaceId === null &&
     next.surfaces.length === 0 &&
     !next.dismissedDeviceSurfaceIds?.length &&
-    next.proactiveDiffTurnId === undefined
+    next.proactiveDiffTurnId === undefined &&
+    next.workingPlanSeen !== true
   ) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
     const { [threadKey]: _removed, ...rest } = byThreadKey;
@@ -749,6 +756,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ),
                       }
                     : {}),
+                  ...(validThreadState?.workingPlanSeen === true
+                    ? { workingPlanSeen: true as const }
+                    : {}),
                   ...(validThreadState?.maximized === true ? { maximized: true as const } : {}),
                 },
               ];
@@ -849,6 +859,18 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
+      revealNewWorkingPlan: (ref) =>
+        set((state) => {
+          const key = scopedThreadKey(ref);
+          const current = state.byThreadKey[key] ?? EMPTY_THREAD_STATE;
+          if (current.workingPlanSeen) return state;
+          return automaticUpdate(state, key, (panel) => ({
+            ...(panel.surfaces.some((surface) => surface.kind === "working-plan")
+              ? panel
+              : upsertSurface(panel, singletonSurface("working-plan"))),
+            workingPlanSeen: true,
+          }));
+        }),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {

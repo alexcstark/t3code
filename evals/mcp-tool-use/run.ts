@@ -55,6 +55,7 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { formatWorkingPlan } from "../../apps/server/src/orchestration-v2/workingPlanContext.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
@@ -356,6 +357,7 @@ export const McpToolUseCase = Schema.Struct({
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
+    workingPlan: Schema.optional(Contracts.WorkingPlan),
     context: Schema.optional(Schema.String),
     priorTurns: Schema.optional(
       Schema.Array(
@@ -1029,6 +1031,7 @@ type Sample = {
   /** T3's t3_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
+  workingPlan: Contracts.WorkingPlan | undefined;
   readonly mockCalls: Map<string, number>;
 };
 
@@ -1063,6 +1066,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   return {
     testCase,
     base,
+    workingPlan: testCase.setup.workingPlan,
     tools: [...base.nativeTools],
     repo: testCase.setup.world?.repo ?? "acme/app",
     shell,
@@ -1261,8 +1265,12 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const prompt =
+  const threadPrompt =
     sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+  const prompt =
+    testCase.setup.workingPlan === undefined
+      ? threadPrompt
+      : withInlineContext(formatWorkingPlan(testCase.setup.workingPlan), threadPrompt);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
@@ -1817,6 +1825,7 @@ export const t3Default = (
 };
 
 /** The machine the fake threads live on. */
+const decodeWorkingPlanContent = Schema.decodeUnknownOption(Contracts.WorkingPlanContent);
 const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 
 // The note T3 adds when a secret card ends unsaved, on refs that have one (looked up by name so
@@ -2287,6 +2296,22 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   if (sample.devices && isT3Name(call.name) && isDeviceTool(name) && fromWorld) {
     const result = yield* sample.devices.call(name, input, failure);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
+  }
+  if (
+    sample.workingPlan !== undefined &&
+    isT3Name(call.name) &&
+    name === "t3_working_plan" &&
+    fromWorld
+  ) {
+    if (input.action === "read") return toolResult(call.id, { workingPlan: sample.workingPlan });
+    if (input.action === "save") {
+      const decoded = decodeWorkingPlanContent(input.content);
+      if (input.expectedRevision !== sample.workingPlan.revision || Option.isNone(decoded))
+        return failed("Read the latest working plan and save valid content with its revision.");
+      const revision = sample.workingPlan.revision + 1;
+      sample.workingPlan = { revision, content: decoded.value };
+      return toolResult(call.id, { sequence: revision });
+    }
   }
   if (sample.backgroundWait && isT3Name(call.name) && name === "t3_background_wait" && fromWorld) {
     const result = yield* sample.backgroundWait(input);

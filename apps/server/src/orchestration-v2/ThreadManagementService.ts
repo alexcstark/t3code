@@ -114,6 +114,9 @@ function existingThreadIdsForCommand(
 ): ReadonlyArray<ThreadId> {
   switch (command.type) {
     case "thread.create":
+    case "working-plan.save":
+    case "working-plan.deliver":
+    case "working-plan.delivery.finish":
       return [];
     // Read-state commands only rewrite the thread payload's visited/unread
     // watermark and open stats; they never touch messages, so they do not need the imported
@@ -439,6 +442,7 @@ export interface ThreadManagementServiceShape {
     readonly itemId: TurnItemId;
   }) => Effect.Effect<OrchestrationV2GetTurnItemResult, Orchestrator.OrchestratorV2Error>;
   readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getWorkingPlan: Orchestrator.OrchestratorV2["Service"]["getWorkingPlan"];
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
@@ -1877,6 +1881,7 @@ const make = Effect.gen(function* () {
         );
       },
     ),
+    getWorkingPlan: orchestrator.getWorkingPlan,
     getThreadProjection,
     getCheckpointContext,
     getThreadSnapshot,

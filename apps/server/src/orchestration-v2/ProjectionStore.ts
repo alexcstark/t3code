@@ -66,6 +66,8 @@ import {
   OrchestrationV2ConversationMessageJson as OrchestrationV2ConversationMessageJsonSchema,
   OrchestrationV2ExecutionNodeJson as OrchestrationV2ExecutionNodeJsonSchema,
   OrchestrationV2PlanArtifact as OrchestrationV2PlanArtifactSchema,
+  WorkingPlan,
+  WorkingPlanDelivery,
   OrchestrationV2ProviderSessionJson as OrchestrationV2ProviderSessionJsonSchema,
   OrchestrationV2ProviderThreadJson as OrchestrationV2ProviderThreadJsonSchema,
   OrchestrationV2ProviderTurnJson as OrchestrationV2ProviderTurnJsonSchema,
@@ -335,6 +337,7 @@ export interface ProjectionProviderControlTarget {
   readonly providerThreadId: ProviderThreadId;
   readonly providerTurnId: ProviderTurnId;
   readonly attemptId?: RunAttemptId;
+  readonly runId?: RunId;
   readonly messageId?: MessageId;
 }
 
@@ -462,7 +465,7 @@ const inheritsForkConversation = ({
 
 export type ProjectionRecordField = Exclude<
   keyof OrchestrationV2ThreadProjection,
-  "thread" | "updatedAt" | "visibleTurnItems"
+  "thread" | "updatedAt" | "visibleTurnItems" | "workingPlan" | "workingPlanDelivery"
 >;
 export type ProjectionRecords<K extends ProjectionRecordField> = Pick<
   OrchestrationV2ThreadProjection,
@@ -547,6 +550,11 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
+interface WorkingPlanProjection {
+  readonly workingPlan?: WorkingPlan;
+  readonly workingPlanDelivery?: WorkingPlanDelivery;
+}
+
 export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -599,6 +607,18 @@ export interface ProjectionStoreV2Shape {
     ReadonlyMap<MessageId, OrchestrationV2ConversationMessage>,
     ProjectionStoreV2Error
   >;
+  readonly getWorkingPlan: (
+    threadId: ThreadId,
+  ) => Effect.Effect<WorkingPlanProjection, ProjectionStoreV2Error>;
+  readonly getWorkingPlanBaseline: (
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<WorkingPlan | undefined, ProjectionStoreV2Error>;
+  readonly recordWorkingPlanBaseline: (
+    threadId: ThreadId,
+    runId: RunId,
+    plan: WorkingPlan,
+  ) => Effect.Effect<void, ProjectionStoreV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
@@ -1046,6 +1066,10 @@ export function applyToProjection(
   };
 
   switch (event.type) {
+    case "thread.deleted": {
+      const { workingPlan: _plan, workingPlanDelivery: _delivery, ...deleted } = base;
+      return { ...deleted, thread: event.payload };
+    }
     case "thread.pull-request-link-updated":
       return {
         ...projection,
@@ -1054,7 +1078,6 @@ export function applyToProjection(
     case "thread.created":
     case "thread.archived":
     case "thread.unarchived":
-    case "thread.deleted":
     case "thread.settled":
     case "thread.unsettled":
     case "thread.snoozed":
@@ -1200,6 +1223,9 @@ export function applyToProjection(
         ...base,
         turnItems: upsertById(base.turnItems, event.payload),
       });
+    case "working-plan.updated":
+    case "working-plan.delivery-updated":
+      return { ...projection, ...event.payload };
     case "plan.updated":
       return {
         ...base,
@@ -1388,6 +1414,12 @@ const encodeRuntimeRequestPayload = Schema.encodeEffect(
 const encodeMessagePayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
 );
+const workingPlanJson = Schema.fromJsonString(WorkingPlan);
+const encodeWorkingPlan = Schema.encodeEffect(workingPlanJson);
+const decodeWorkingPlan = Schema.decodeUnknownEffect(workingPlanJson);
+const workingPlanDeliveryJson = Schema.fromJsonString(WorkingPlanDelivery);
+const encodeWorkingPlanDelivery = Schema.encodeEffect(workingPlanDeliveryJson);
+const decodeWorkingPlanDelivery = Schema.decodeUnknownEffect(workingPlanDeliveryJson);
 const encodePlanPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
 );
@@ -2584,6 +2616,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 deleted_at = excluded.deleted_at,
                 payload_json = excluded.payload_json
             `;
+              if (event.type === "thread.deleted") {
+                yield* sql`DELETE FROM orchestration_v2_working_plans WHERE thread_id = ${event.threadId}`;
+              }
               break;
             }
             case "run.created":
@@ -3120,6 +3155,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             `;
               break;
             }
+            case "working-plan.updated": {
+              const planJson = yield* encodeWorkingPlan(event.payload.workingPlan);
+              yield* sql`
+                INSERT INTO orchestration_v2_working_plans (thread_id, plan_json)
+                VALUES (${event.threadId}, ${planJson})
+                ON CONFLICT (thread_id) DO UPDATE SET plan_json = excluded.plan_json
+              `;
+              break;
+            }
+            case "working-plan.delivery-updated": {
+              const deliveryJson = yield* encodeWorkingPlanDelivery(
+                event.payload.workingPlanDelivery,
+              );
+              yield* sql`
+                UPDATE orchestration_v2_working_plans SET delivery_json = ${deliveryJson}
+                WHERE thread_id = ${event.threadId}
+              `;
+              break;
+            }
             case "plan.updated": {
               const payloadJson = yield* encodePlanPayload(event.payload);
               yield* sql`
@@ -3390,6 +3444,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             event.type !== "thread.interaction-mode-updated" &&
             event.type !== "thread.model-selection-updated" &&
             event.type !== "thread.provider-switched" &&
+            event.type !== "working-plan.updated" &&
+            event.type !== "working-plan.delivery-updated" &&
             event.type !== "thread.guest-share-updated"
           ) {
             const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
@@ -3900,6 +3956,53 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           left.ordinal - right.ordinal || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
       );
     });
+
+    const getWorkingPlan = Effect.fn("ProjectionStore.getWorkingPlan")(
+      function* (threadId: ThreadId) {
+        const [row] = yield* sql<{
+          readonly plan_json: string;
+          readonly delivery_json: string | null;
+        }>`
+          SELECT plan_json, delivery_json FROM orchestration_v2_working_plans
+          WHERE thread_id = ${threadId}
+        `;
+        if (row === undefined) return {};
+        return {
+          workingPlan: yield* decodeWorkingPlan(row.plan_json),
+          ...(row.delivery_json === null
+            ? {}
+            : { workingPlanDelivery: yield* decodeWorkingPlanDelivery(row.delivery_json) }),
+        } satisfies WorkingPlanProjection;
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
+    const getWorkingPlanBaseline = Effect.fn("ProjectionStore.getWorkingPlanBaseline")(
+      function* (threadId: ThreadId, runId: RunId) {
+        const [row] = yield* sql<{ readonly baseline_json: string | null }>`
+          SELECT baseline_json FROM orchestration_v2_working_plans
+          WHERE thread_id = ${threadId} AND baseline_run_id = ${runId}
+        `;
+        return row?.baseline_json == null ? undefined : yield* decodeWorkingPlan(row.baseline_json);
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+
+    const recordWorkingPlanBaseline = Effect.fn("ProjectionStore.recordWorkingPlanBaseline")(
+      function* (threadId: ThreadId, runId: RunId, plan: WorkingPlan) {
+        const baseline = yield* encodeWorkingPlan(plan);
+        yield* sql`
+          UPDATE orchestration_v2_working_plans
+          SET baseline_run_id = ${runId}, baseline_json = ${baseline}
+          WHERE thread_id = ${threadId}
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs
+              WHERE run_id = ${runId} AND thread_id = ${threadId} AND status = 'running'
+            )
+        `;
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
 
     const readCanonicalProjection = Effect.fn("ProjectionStore.readCanonicalProjection")(
       function* (
@@ -4751,6 +4854,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const orderedMessages = sortMessagesByTurnItemOrder(messages, turnItems, messageOrdinals);
         const projection = {
           thread,
+          ...(fields === undefined ? yield* getWorkingPlan(threadId) : {}),
           runs,
           attempts,
           nodes,
@@ -6196,10 +6300,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ? undefined
                 : yield* decodeMessagePayload(messageRows[0].payload_json);
             let run: OrchestrationV2Run | undefined;
-            if (target.messageId !== undefined && providerTurn !== undefined) {
+            if (
+              (target.messageId !== undefined || target.runId !== undefined) &&
+              providerTurn !== undefined
+            ) {
               const rows =
                 yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
             WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.activeAttemptId') IS ${providerTurn.runAttemptId}
+              ${target.runId === undefined ? sql`` : sql`AND run_id = ${target.runId}`}
             ORDER BY ordinal ASC LIMIT 1`;
               if (rows[0] !== undefined) run = yield* decodeRunPayload(rows[0].payload_json);
             }
@@ -9904,6 +10012,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
+      getWorkingPlan: readOnReader(getWorkingPlan),
+      getWorkingPlanBaseline: readOnReader(getWorkingPlanBaseline),
+      recordWorkingPlanBaseline,
       getThreadProjection: readOnReader(getThreadProjection),
       getTurnStartContext: readOnReader(getTurnStartContext),
       getTurnStartHistory: readOnReader(getTurnStartHistory),

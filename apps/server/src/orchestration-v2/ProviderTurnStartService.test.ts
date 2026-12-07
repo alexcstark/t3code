@@ -197,6 +197,7 @@ function startWithMissingWorktree(
             Effect.succeedSome({ workspaceRoot: "/tmp/provider-turn-start-project" } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getWorkingPlan: () => Effect.succeed({}),
           getThreadRecords: () => {
             projectionReadCount += 1;
             return Effect.succeed(projection);
@@ -1368,6 +1369,7 @@ function makeLocalCommandHarness(input: {
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getWorkingPlan: () => Effect.succeed({}),
           getThreadRecords,
           getTurnStartContext,
           getRuntimeRecoveryProjection,
