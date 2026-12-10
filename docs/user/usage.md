@@ -188,7 +188,7 @@ using a proxy through `ANTHROPIC_AUTH_TOKEN`.
 
 ## Choose a provider with spare capacity
 
-The model picker on web and desktop, and thread settings on mobile, open on **Provider capacity**, which compares selectable provider instances in the current environment. Providers with the most allowance remaining appear first. Selecting a provider, from the list or the provider sidebar or filter, shows only that provider's models until you close the picker. Searching covers every provider.
+The model picker on web and desktop, and thread settings on mobile, open on **Provider capacity**, which compares selectable provider instances in the current environment. Providers with the most allowance remaining appear first. In the web and desktop composer, selecting a capacity row for a provider with one available model picks it immediately. Providers with multiple available models open their model list. Use the provider sidebar to browse any provider's models. On mobile, selecting a provider filters the list to its models. Searching covers every provider.
 
 The percentage uses the reported quota window with the least allowance remaining. Missing or
 unavailable limits, or a reading whose reset time has passed, show as unknown and sort after

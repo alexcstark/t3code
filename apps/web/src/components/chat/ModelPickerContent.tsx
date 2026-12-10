@@ -2,6 +2,7 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  isProviderWorkspaceSnapshotCurrent,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -361,6 +362,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
+  isComposerOwned: boolean;
   terminalOpen: boolean;
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
@@ -457,7 +459,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         (model) => !model.isUnavailable && !getModelDisabledReason?.(entry.instanceId, model.slug),
       ),
   );
-  // Each open starts on provider capacity; choosing a provider replaces it with that
+  // Each open starts on provider capacity; browsing a provider replaces it with that
   // provider's models for the rest of the open.
   const [selectedInstanceId, setSelectedInstanceId] = useState<
     ProviderInstanceId | "favorites" | "capacity"
@@ -650,6 +652,37 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return out;
   })();
+
+  const handleCapacitySelect = (instanceId: ProviderInstanceId, additive: boolean) => {
+    const entry = entryByInstanceId.get(instanceId);
+    if (
+      entry?.driverKind === "opencode" &&
+      props.workspaceCwd &&
+      !entry.snapshot.workspaceSnapshots?.some(
+        (snapshot) =>
+          snapshot.cwd === props.workspaceCwd &&
+          !snapshot.modelsPending &&
+          isProviderWorkspaceSnapshotCurrent(snapshot, Date.now()),
+      )
+    ) {
+      handleSelectInstance(instanceId);
+      return;
+    }
+    const [model, ...otherModels] = flatModels.filter(
+      (model) =>
+        model.instanceId === instanceId &&
+        !model.isUnavailable &&
+        !getModelDisabledReason?.(instanceId, model.slug),
+    );
+    if (
+      model &&
+      otherModels.length === 0 &&
+      handleModelSelect(model.slug, instanceId, additive) !== null
+    ) {
+      return;
+    }
+    handleSelectInstance(instanceId);
+  };
 
   const subProvidersByInstance = new Map(
     instanceEntries.flatMap((entry) =>
@@ -1168,7 +1201,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 environmentId={props.environmentId}
                 currentThreadId={props.currentThreadId ?? null}
                 entries={capacityEntries}
-                onSelectInstance={handleSelectInstance}
+                onSelectInstance={
+                  props.isComposerOwned ? handleCapacitySelect : handleSelectInstance
+                }
               />
             ) : null}
 

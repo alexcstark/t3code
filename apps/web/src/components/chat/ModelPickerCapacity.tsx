@@ -15,12 +15,12 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
-/** The picker's opening pane. Capacity is per provider account; selecting one opens its models. */
+/** The picker's opening pane ranks capacity by provider account. */
 export function ModelPickerCapacity(props: {
   readonly environmentId: EnvironmentId;
   readonly currentThreadId?: ThreadId | null;
   readonly entries: readonly ProviderInstanceEntry[];
-  readonly onSelectInstance: (instanceId: ProviderInstanceId) => void;
+  readonly onSelectInstance: (instanceId: ProviderInstanceId, additive: boolean) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -63,7 +63,9 @@ export function ModelPickerCapacity(props: {
                   variant="ghost"
                   size="default"
                   className="w-full"
-                  onClick={() => props.onSelectInstance(item.provider.instanceId)}
+                  onClick={(event) =>
+                    props.onSelectInstance(item.provider.instanceId, event.shiftKey)
+                  }
                 />
               }
             >
