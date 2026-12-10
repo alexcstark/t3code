@@ -1,5 +1,7 @@
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
@@ -64,9 +66,10 @@ it("keeps each registry image when adding a model from another ACP agent", async
     const [selection, setSelection] = useState<ReadonlyArray<ModelSelection>>([first]);
     return (
       <ProviderModelPicker
-        environmentId={null}
+        environmentId={EnvironmentId.make("local")}
         activeInstanceId={first.instanceId}
         model={first.model}
+        isComposerOwned
         {...(selection.length > 1 ? { selectedModels: selection } : {})}
         lockedProvider={null}
         instanceEntries={entries}
@@ -85,10 +88,9 @@ it("keeps each registry image when adding a model from another ACP agent", async
     );
   await vi.waitFor(() => expect(imageWidths()).toEqual([11]));
   await screen.getByRole("button", { name: "First model", exact: true }).click();
-  await page.getByRole("button", { name: "Second agent", exact: true }).click();
   await userEvent.keyboard("{Shift>}");
   try {
-    await page.getByRole("option", { name: /Second model/ }).click();
+    await page.getByRole("button", { name: /^Second agent .+/ }).click();
   } finally {
     await userEvent.keyboard("{/Shift}");
   }
@@ -96,23 +98,28 @@ it("keeps each registry image when adding a model from another ACP agent", async
   await vi.waitFor(() => expect(imageWidths()).toEqual([11, 17]));
 });
 
-it("keeps a docked picker open after a pick and hands focus to that model's effort", async () => {
+it("picks a provider's only available model from capacity and focuses its effort", async () => {
   const instanceId = ProviderInstanceId.make("codex");
-  const entries = deriveProviderInstanceEntries([
-    {
-      instanceId,
-      driver: ProviderDriverKind.make("codex"),
+  const antigravityId = ProviderInstanceId.make("antigravity");
+  const opencodeId = ProviderInstanceId.make("opencode");
+  const entries = deriveProviderInstanceEntries(
+    [
+      { instanceId, driver: ProviderDriverKind.make("codex") },
+      { instanceId: antigravityId, driver: ProviderDriverKind.make("antigravity") },
+      { instanceId: opencodeId, driver: ProviderDriverKind.make("opencode") },
+    ].map((entry) => ({
+      ...entry,
       enabled: true,
       installed: true,
       version: null,
-      status: "ready",
-      auth: { status: "authenticated" },
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
       checkedAt: "2026-01-01T00:00:00.000Z",
       models: [],
       slashCommands: [],
       skills: [],
-    },
-  ]);
+    })),
+  );
   const options = new Map([
     [
       instanceId,
@@ -122,27 +129,41 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
         { slug: "plain", name: "Plain model" },
       ],
     ],
+    [
+      antigravityId,
+      [
+        { slug: ANTIGRAVITY_DEFAULT_MODEL, name: "Default" },
+        { slug: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { slug: "unavailable", name: "Unavailable model", isUnavailable: true },
+        { slug: "blocked", name: "Blocked model" },
+      ],
+    ],
+    [opencodeId, [{ slug: "machine-model", name: "Machine model" }]],
   ]);
   // The last level is the selected one; "plain" has no effort to pick.
   const levels: Record<string, ReadonlyArray<string>> = {
     original: ["Low", "High"],
     second: ["Medium"],
     plain: [],
+    "gemini-4-neon": ["High", "Extra"],
   };
 
   function Picker() {
-    const [model, setModel] = useState("original");
+    const [selection, setSelection] = useState({ instanceId, model: "original" });
     return (
       <ProviderModelPicker
-        environmentId={null}
-        activeInstanceId={instanceId}
-        model={model}
+        environmentId={EnvironmentId.make("local")}
+        workspaceCwd="/project"
+        activeInstanceId={selection.instanceId}
+        model={selection.model}
+        isComposerOwned
         lockedProvider={null}
         instanceEntries={entries}
         modelOptionsByInstance={options}
         triggerAriaLabel="Choose model"
-        onInstanceModelChange={(_, selected) => setModel(selected)}
-        effortColumn={(levels[model] ?? []).map((level, index, all) => (
+        getModelDisabledReason={(_, model) => (model === "blocked" ? "Blocked" : null)}
+        onInstanceModelChange={(instanceId, model) => setSelection({ instanceId, model })}
+        effortColumn={(levels[selection.model] ?? []).map((level, index, all) => (
           <button
             key={level}
             type="button"
@@ -162,6 +183,7 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
   await screen.getByRole("button", { name: "Choose model" }).click();
   const search = page.getByPlaceholder("Search models...");
   await expect.element(search).toHaveFocus();
+  await page.getByRole("button", { name: /^Codex .+/ }).click();
   await userEvent.keyboard("{ArrowRight}");
   await expect.element(page.getByRole("radio", { name: "High" })).toHaveFocus();
   await userEvent.keyboard("{ArrowLeft}");
@@ -175,6 +197,20 @@ it("keeps a docked picker open after a pick and hands focus to that model's effo
   await expect.element(page.getByRole("radio", { name: "Medium" })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: /^Antigravity .+/ }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Choose model" }))
+    .toHaveTextContent("4 Neon");
+  await expect.element(page.getByRole("radio", { name: "Extra" })).toHaveFocus();
+  await expect.element(page.getByRole("option", { name: /Gemini 4 Neon/ })).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: /^OpenCode .+/ }).click();
+  await expect.element(page.getByRole("option", { name: /Machine model/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Choose model" }))
+    .toHaveTextContent("4 Neon");
 });
 
 it("lists a model reported twice by one provider once, with contiguous jump shortcuts", async () => {
