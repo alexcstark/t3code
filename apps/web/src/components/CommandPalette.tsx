@@ -193,6 +193,8 @@ import {
   newProjectId,
 } from "../lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useUiStateStore } from "../uiStateStore";
 import { useAvailableSettingsSearchItems } from "./settings/useAvailableSettingsSearchItems";
 import {
   applyWslEnvironmentConfiguration,
@@ -842,6 +844,10 @@ function OpenCommandPaletteDialog(props: {
 
   const openProjectFromSearch = async (project: (typeof projects)[number]) => {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+    if (group) {
+      useThreadSelectionStore.getState().clearSelection();
+      useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
+    }
     const groupedProjectKeys = group
       ? new Set(
           group.memberProjectRefs.map(

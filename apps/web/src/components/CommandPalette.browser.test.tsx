@@ -5,11 +5,13 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
-import { useCommandPaletteStore } from "../commandPaletteStore";
+import { dispatchCommandPalette, useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
+import { useUiStateStore } from "../uiStateStore";
+import { useThreadSelectionStore } from "../threadSelectionStore";
 import { CommandPalette } from "./CommandPalette";
 
 const entities = vi.hoisted(() => ({
@@ -56,6 +58,8 @@ function setup(state: Partial<typeof entities> = {}) {
   // that is not listed here hides the default "New thread in <project>" row.
   removeLocalStorageItem(LAST_USED_PROJECT_STORAGE_KEY);
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+  useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+  useThreadSelectionStore.getState().clearSelection();
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
@@ -202,6 +206,7 @@ describe("CommandPalette open intents", () => {
           updatedAt: "2026-03-01T00:00:00.000Z",
           scripts: [],
         },
+        makeProject("beta"),
       ],
       threads: [
         makeThreadFixture({
@@ -243,12 +248,33 @@ describe("CommandPalette open intents", () => {
         }),
       ],
     });
+    useUiStateStore.getState().setSidebarProjectScopeKeys(["local:/work/beta"]);
+    useThreadSelectionStore.getState().toggleThread("local:other-thread");
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
     openCommandPalette({ query: "Acme" });
     await page.getByRole("option", { name: /Acme/ }).first().click();
 
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["local:/work/acme"]);
+    expect(useThreadSelectionStore.getState().hasSelection()).toBe(false);
+  });
+
+  it("filters the sidebar when switching to a project with no threads", async () => {
+    const project = makeProject("empty");
+    setup({ projects: [makeProject("other"), project] });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    dispatchCommandPalette({ _tag: "OpenSwitchProject" });
+    await page.getByRole("option", { name: /empty/ }).click();
+
+    await vi.waitFor(() =>
+      expect(entities.handleNewThread).toHaveBeenCalledWith({
+        environmentId: project.environmentId,
+        projectId: project.id,
+      }),
+    );
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(["local:/work/empty"]);
   });
 
   it("starts a thread in an open copy when the current project's copy is archived", async () => {
