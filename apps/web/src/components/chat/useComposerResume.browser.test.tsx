@@ -37,8 +37,11 @@ const threadA = ThreadId.make("thread:a");
 const threadAModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
 const threadBModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
 
-function composerShowing(selectedModelSelection: typeof threadAModel) {
-  return { getSendContext: () => ({ selectedModelSelection }) } as never;
+function composerShowing(
+  selectedModelSelection: typeof threadAModel,
+  interactionMode: "plan" | "default",
+) {
+  return { getSendContext: () => ({ selectedModelSelection, interactionMode }) } as never;
 }
 
 function ResumeButton(props: {
@@ -76,18 +79,19 @@ it("continues on the resumed thread's model after the composer moves to another 
   const { startedTurn } = setup();
   const settingsPersisted = deferred<AtomCommandResult<void, unknown>>();
   // ChatView keeps one composer across thread routes, so its ref follows navigation.
-  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
+  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel, "plan") };
   await using screen = await render(
     <ResumeButton composerRef={composerRef} persistSettings={() => settingsPersisted.promise} />,
   );
 
   await screen.getByRole("button", { name: "Resume" }).click();
-  composerRef.current = composerShowing(threadBModel);
+  composerRef.current = composerShowing(threadBModel, "default");
   settingsPersisted.resolve(AsyncResult.success(undefined));
 
   expect(await startedTurn.promise).toMatchObject({
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
+    interactionMode: "plan",
   });
 });

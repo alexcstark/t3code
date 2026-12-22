@@ -163,6 +163,7 @@ function PermissionsChip() {
       </button>
       {mode === "full-access" ? null : (
         <ComposerFooterModeControls
+          planMode={null}
           runtimeMode={mode}
           runtimeModeOptions={options}
           accessDisplay="label"
