@@ -4,6 +4,7 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 const base = {
   matchesDefault: true,
+  planModeAvailable: false,
   collapsed: false,
   measuredHiddenBlockCount: 0,
 };
@@ -15,6 +16,21 @@ describe("resolveComposerControlsOwnership", () => {
       accessDisplay: "hidden",
       showModeBlock: false,
       hiddenBlockIds: [],
+      pickerOwnsModeShortcut: true,
+    });
+  });
+
+  it("keeps the plan toggle reachable without taking the permissions shortcut", () => {
+    const input = { ...base, planModeAvailable: true };
+    expect(resolveComposerControlsOwnership(input)).toMatchObject({
+      showModeBlock: true,
+      pickerOwnsModeShortcut: true,
+    });
+    expect(
+      resolveComposerControlsOwnership({ ...input, measuredHiddenBlockCount: 1 }),
+    ).toMatchObject({
+      hiddenBlockIds: ["mode"],
+      overflowShowsPermissions: false,
       pickerOwnsModeShortcut: true,
     });
   });

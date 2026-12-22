@@ -171,6 +171,7 @@ import {
 } from "../session-logic";
 import { type LegendListRef } from "@legendapp/list/react";
 import { useWorkspaceRevision } from "../hooks/useWorkspaceRevision";
+import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../proposedPlan";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useTheme } from "../hooks/useTheme";
@@ -630,6 +631,9 @@ export default function ChatView(props: ChatViewProps) {
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
+  );
+  const composerInteractionMode = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.interactionMode,
   );
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
@@ -1471,6 +1475,8 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const interactionMode =
+    composerInteractionMode ?? activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE;
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -2044,7 +2050,7 @@ export default function ChatView(props: ChatViewProps) {
         threadId: activeThreadId,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode: activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
       },
     });
@@ -3033,10 +3039,14 @@ export default function ChatView(props: ChatViewProps) {
     serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
-    readSettings: () => ({
-      runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-    }),
+    readSettings: () => {
+      const context = composerRef.current?.getSendContext();
+      return {
+        runtimeMode,
+        interactionMode: context?.interactionMode ?? interactionMode,
+        modelSelection: context?.selectedModelSelection,
+      };
+    },
     onError: (message) => {
       if (activeThread) setThreadError(activeThread.id, message);
     },
@@ -3091,6 +3101,30 @@ export default function ChatView(props: ChatViewProps) {
       composerDraftTarget,
       setThreadError,
     });
+  const proposal =
+    interactionMode === "plan" && latestRunSettled && activeLatestRun?.status === "completed"
+      ? serverTimelineEntries.findLast(
+          (entry) =>
+            entry.kind === "proposed-plan" && entry.proposedPlan.runId === activeLatestRun.runId,
+        )
+      : undefined;
+  const planToImplement =
+    proposal?.kind === "proposed-plan" &&
+    proposal.proposedPlan.status === "active" &&
+    proposal.proposedPlan.planMarkdown.trim() !== "" &&
+    !freshSessionPending &&
+    !isWorking
+      ? proposal.proposedPlan
+      : null;
+  const implementPlan = useStableCallback(() => {
+    if (!planToImplement) return;
+    void sendStandaloneCommand(
+      PLAN_IMPLEMENTATION_PROMPT_PREFIX + planToImplement.planMarkdown.trim(),
+      gt("Could not start implementation"),
+      planToImplement.id,
+    );
+  });
+
   const onCompactContext = () => {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt("Failed to compact context."));
@@ -3099,6 +3133,7 @@ export default function ChatView(props: ChatViewProps) {
   const {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
+    handleInteractionModeChange,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
@@ -3518,7 +3553,10 @@ export default function ChatView(props: ChatViewProps) {
                     title: activeThread.title,
                     modelSelection: composerSelectedModelSelection ?? activeThread.modelSelection,
                     runtimeMode,
-                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    interactionMode:
+                      activeProviderStatus?.showInteractionModeToggle === false
+                        ? DEFAULT_INTERACTION_MODE
+                        : interactionMode,
                     branch: activeThread.branch,
                     worktreePath: activeThread.worktreePath,
                     ...(draftThread?.systemPrompt
@@ -4000,6 +4038,9 @@ export default function ChatView(props: ChatViewProps) {
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
+                                interactionMode={interactionMode}
+                                onInteractionModeChange={handleInteractionModeChange}
+                                onImplementPlan={planToImplement ? implementPlan : null}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}

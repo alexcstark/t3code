@@ -23,6 +23,7 @@ import {
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
+  type PlanId,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -49,7 +50,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { useUiStateStore } from "../../uiStateStore";
-import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
+import type { ChatMessage } from "../../types";
 import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
@@ -542,10 +543,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     messages,
   );
 
-  const sendStandaloneCommand = async (text: string, failureMessage: string) => {
-    if (!activeThread || !clientSettingsHydrated || sendInFlightRef.current) return;
+  const sendStandaloneCommand = async (text: string, failureMessage: string, planId?: PlanId) => {
+    if (!canOperateThread || !activeThread || !clientSettingsHydrated || sendInFlightRef.current)
+      return;
     const context = composerRef.current?.getSendContext();
     if (!context?.providerAvailable) return;
+    if (
+      planId !== undefined &&
+      (context.interactionMode !== "plan" || !composerRef.current?.validateProviderInput(text))
+    )
+      return;
+    const interactionMode = planId === undefined ? context.interactionMode : "default";
 
     const threadId = activeThread.id;
     const messageId = newMessageId();
@@ -572,7 +580,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       createdAt,
       ...(localCheckoutBranchMismatch ? { branch: localCheckoutBranchMismatch.currentBranch } : {}),
       runtimeMode,
-      interactionMode: DEFAULT_INTERACTION_MODE,
+      interactionMode,
     });
     const result =
       settingsResult._tag === "Failure"
@@ -584,7 +592,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
               runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
+              interactionMode,
+              ...(planId === undefined ? {} : { sourceProposedPlan: { threadId, planId } }),
               createdAt,
             },
           });
@@ -598,6 +607,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         setThreadError(threadId, thrownErrorMessage(error, m) ?? failureMessage);
       }
     } else {
+      if (planId !== undefined) {
+        useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, "default");
+      }
       clearUsageLimitsFor(routeThreadKey);
     }
     sendInFlightRef.current = false;

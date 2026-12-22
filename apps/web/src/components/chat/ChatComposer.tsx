@@ -34,6 +34,7 @@ import type {
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResolvedKeybindingsConfig,
+  ProviderInteractionMode,
   RuntimeMode,
   RuntimeRequestId,
   ScopedThreadRef,
@@ -360,6 +361,7 @@ export interface ChatComposerHandle {
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
     providerAvailable: boolean;
+    interactionMode: ProviderInteractionMode;
     selectedProvider: ProviderDriverKind;
     selectedModel: string;
     selectedProviderModels: ReadonlyArray<ServerProvider["models"][number]>;
@@ -422,6 +424,9 @@ export interface ChatComposerProps {
   activePendingIsResponding: boolean;
   respondingRequestIds: RuntimeRequestId[];
 
+  interactionMode: ProviderInteractionMode;
+  onInteractionModeChange: (mode: ProviderInteractionMode) => void;
+  onImplementPlan: (() => void) | null;
   runtimeMode: RuntimeMode;
   defaultRuntimeMode?: RuntimeMode;
 
@@ -550,7 +555,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
-    canSteer,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -1031,6 +1035,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const supportsPlanMode =
+    multipleModelSelections === null
+      ? selectedProviderStatus !== null &&
+        selectedProviderStatus.showInteractionModeToggle !== false
+      : multipleModelSelections.length > 0 &&
+        multipleModelSelections.every((selection) =>
+          providerInstanceEntries.some(
+            (entry) =>
+              entry.instanceId === selection.instanceId &&
+              entry.snapshot.showInteractionModeToggle !== false,
+          ),
+        );
+  const interactionMode = supportsPlanMode ? props.interactionMode : "default";
+  // Steering inherits the running turn's mode. A mode change needs a new turn.
+  const canSteer =
+    props.canSteer && interactionMode === (activeThread?.interactionMode ?? "default");
+  const canChangeInteractionMode =
+    supportsPlanMode &&
+    canOperateThread &&
+    !isEditingQueuedMessage &&
+    activePendingProgress === null;
+  const toggleInteractionMode = useStableCallback(() => {
+    if (canChangeInteractionMode)
+      props.onInteractionModeChange(interactionMode === "plan" ? "default" : "plan");
+  });
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
@@ -1224,6 +1253,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
+    planModeAvailable: canChangeInteractionMode,
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
     freshSessionAvailable: props.onFreshSession !== undefined,
@@ -2055,6 +2085,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
 
+  const applyModeCommand = (mode: ProviderInteractionMode, text: string, start: number) => {
+    if (!canChangeInteractionMode) return;
+    if (applyPromptReplacement(start, start + text.length, "", { expectedText: text })) {
+      setComposerHighlightedItemId(null);
+      props.onInteractionModeChange(mode);
+    }
+  };
+
   const { onUsageLimitsCommand } = props;
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (composerSelectLockRef.current) return;
@@ -2090,6 +2128,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           setComposerHighlightedItemId(null);
           setIsComposerModelPickerOpen(true);
         }
+        return;
+      }
+      if (item.command === "plan" || item.command === "default") {
+        applyModeCommand(
+          item.command,
+          snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          trigger.rangeStart,
+        );
         return;
       }
       if (item.command === "clear") {
@@ -2374,6 +2420,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event?.preventDefault();
       return false;
     }
+    if (canChangeInteractionMode) {
+      const command = promptRef.current.trim();
+      if (command === "/plan" || command === "/default") {
+        event?.preventDefault();
+        applyModeCommand(command === "/plan" ? "plan" : "default", promptRef.current, 0);
+        return false;
+      }
+    }
     // Sending now would leave a still-compressing image out of the answer, so wait for it.
     if (
       activeThreadId &&
@@ -2566,6 +2620,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return true;
     }
     return composerCommandKeyHandler({
+      toggleInteractionMode: canChangeInteractionMode ? toggleInteractionMode : null,
       keybindings,
       getShortcutContext,
       sendShortcut: settings.sendShortcut,
@@ -2696,6 +2751,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       reportedModelSelection={reportedModelSelection}
       promptUltrathink={promptUltrathink}
       onPromptEdit={editPromptFromTraitsStable}
+      planMode={
+        canChangeInteractionMode
+          ? { active: interactionMode === "plan", toggle: toggleInteractionMode }
+          : null
+      }
       compatibleRuntimeMode={compatibleRuntimeMode}
       defaultRuntimeMode={props.defaultRuntimeMode}
       compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
@@ -2780,9 +2840,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const planBannerItems: readonly ComposerBannerStackItem[] =
+    props.onImplementPlan &&
+    interactionMode === "plan" &&
+    canChangeInteractionMode &&
+    !hasMessageToSend &&
+    !voiceInputActive &&
+    !replyTo &&
+    pendingApprovals.length === 0 &&
+    pendingUserInputs.length === 0
+      ? [
+          {
+            id: "implement-plan",
+            variant: "default",
+            icon: <PlayIcon />,
+            title: gt("Plan ready"),
+            description: gt("Send feedback to refine the plan."),
+            actions: (
+              <Button
+                type="button"
+                size="xs"
+                disabled={isSendBusy || submissionBlocked || environmentUnavailable !== null}
+                onClick={props.onImplementPlan}
+              >
+                <T>Implement plan</T>
+              </Button>
+            ),
+          },
+        ]
+      : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...planBannerItems]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
@@ -3477,6 +3566,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         });
       },
       getSendContext: () => ({
+        interactionMode,
         answeringPendingUserInput: activePendingProgress !== null,
         shownPendingApprovalIds: pendingApprovals
           .map((approval) => approval.requestId)
@@ -3560,6 +3650,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedModel,
       selectedInstanceId,
       reportedModelSelection,
+      interactionMode,
       selectedModelSelection,
       multipleModelSelections,
       setMultipleModelSelections,

@@ -1,9 +1,11 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import { BotIcon, PencilRulerIcon } from "lucide-react";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { Kbd } from "../ui/kbd";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
@@ -18,7 +20,13 @@ export type RuntimeModeOption = {
   mode: RuntimeMode;
   disabledReason?: string;
 } & (typeof runtimeModeConfig)[RuntimeMode];
+export interface ComposerPlanMode {
+  readonly active: boolean;
+  readonly toggle: () => void;
+}
+
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
+  planMode: ComposerPlanMode | null;
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   size?: "sm" | "xs";
@@ -95,7 +103,39 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
     </Menu>
   );
 
-  return accessDisplay === "hidden" ? null : permissionsChip;
+  const { planMode } = props;
+  return (
+    <>
+      {planMode && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ComposerControl
+                type="button"
+                size={size}
+                aria-label={gt("Plan mode")}
+                aria-pressed={planMode.active}
+                aria-keyshortcuts="Shift+Tab"
+                onClick={planMode.toggle}
+              />
+            }
+          >
+            <ComposerControlIcon icon={planMode.active ? PencilRulerIcon : BotIcon} size={size} />
+            <span data-composer-control-label className={size === "xs" ? "sr-only" : undefined}>
+              {planMode.active
+                ? gt("Plan", { $context: "composer mode" })
+                : gt("Build", { $context: "composer mode" })}
+            </span>
+          </TooltipTrigger>
+          <TooltipPopup side="top">
+            {planMode.active ? gt("Switch to Build mode") : gt("Switch to Plan mode")}{" "}
+            <Kbd variant="outline">Shift+Tab</Kbd>
+          </TooltipPopup>
+        </Tooltip>
+      )}
+      {accessDisplay !== "hidden" && permissionsChip}
+    </>
+  );
 });
 
 /**

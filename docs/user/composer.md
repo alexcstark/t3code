@@ -12,6 +12,21 @@ becomes an attachment when inserting it would exceed the message limit. On a
 hardware keyboard, use `Cmd+Shift+V` on Apple devices or `Ctrl+Shift+V` elsewhere
 to keep a large paste editable in the composer instead.
 
+## Plan before building
+
+On web and desktop, press **Shift+Tab** in the composer or select **Build** to
+switch to **Plan**. You can also use `/plan`. The control appears when the
+selected provider supports planning. With multiple models, all of them must
+support it.
+
+Send your request, then send feedback to refine the proposal. When the agent
+returns a plan card, choose **Implement plan** to start building in the same
+thread. To leave Plan mode without starting work, press **Shift+Tab** again,
+select **Plan**, or use `/default`. Switching modes keeps your draft.
+
+If the agent is working when you switch modes, your next message waits for a
+new turn. Side chats start in the mode selected in the parent composer.
+
 ## Formatting
 
 The composer writes Markdown and shows it styled as you type. When your cursor

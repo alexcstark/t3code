@@ -1,7 +1,12 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type { ModelSelection, RuntimeMode, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInteractionMode,
+  RuntimeMode,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
@@ -35,6 +40,7 @@ export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly readSettings: () => {
     readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
     readonly modelSelection: ModelSelection | undefined;
   };
   readonly onError: (message: string) => void;
@@ -43,6 +49,9 @@ export function useSideChat(input: {
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
+    reportFailure: false,
+  });
+  const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -57,7 +66,7 @@ export function useSideChat(input: {
     input.onError(thrownErrorMessage(error, m) ?? fallback);
   };
   const start = async (threadRef: ScopedThreadRef, message: SideChatMessage | undefined) => {
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const { runtimeMode, interactionMode, modelSelection } = input.readSettings();
     const targetThreadId = newThreadId();
     const fork = await forkSideChat({
       environmentId: threadRef.environmentId,
@@ -97,6 +106,17 @@ export function useSideChat(input: {
         return false;
       }
     }
+    if (interactionMode !== sideChat.interactionMode) {
+      const mode = await setThreadInteractionMode({
+        environmentId: threadRef.environmentId,
+        input: { threadId: targetThreadId, interactionMode, createdAt: new Date().toISOString() },
+      });
+      if (mode._tag === "Failure") {
+        reportFailure(mode, m(msg("Could not start a side chat.")));
+        discard();
+        return false;
+      }
+    }
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (message) {
       const { titleSeed, ...content } = message;
@@ -108,7 +128,7 @@ export function useSideChat(input: {
           ...(modelSelection === undefined ? {} : { modelSelection }),
           titleSeed,
           runtimeMode,
-          interactionMode: "default",
+          interactionMode,
           createdAt: new Date().toISOString(),
         },
       });

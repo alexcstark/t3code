@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
+  type ProviderInteractionMode,
   type ServerProvider,
   type ThreadId,
   RuntimeMode,
@@ -106,6 +107,17 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     scheduleComposerFocus();
   };
   const handleRuntimeModeChangeStable = useStableCallback(handleRuntimeModeChange);
+
+  const handleInteractionModeChange = useStableCallback(
+    (interactionMode: ProviderInteractionMode) => {
+      cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+      useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, interactionMode);
+      if (isLocalDraftThread) {
+        setDraftThreadContext(composerDraftTarget, { interactionMode });
+      }
+      scheduleComposerFocus();
+    },
+  );
 
   const openProviderSetup = (instanceId: ProviderInstanceId) => {
     void navigate({
@@ -286,6 +298,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   return {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
+    handleInteractionModeChange,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
