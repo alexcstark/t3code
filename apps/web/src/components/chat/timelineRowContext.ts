@@ -47,6 +47,7 @@ export interface TurnItemSource {
 }
 
 export interface TimelineRowSharedState {
+  readonly botIdentity?: { readonly avatar: number; readonly name: string } | undefined;
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;

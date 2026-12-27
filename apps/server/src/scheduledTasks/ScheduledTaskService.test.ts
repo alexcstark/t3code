@@ -662,7 +662,7 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
     const sends = yield* Ref.make<Array<{ projectId: ProjectId; commandId: string }>>([]);
     // Saving reads it first. Then the rebind lands, and the promotion commits between the shell
     // read and the retry.
-    const shellProjects = yield* Ref.make([promoted, scratch, promoted]);
+    const shellProjects = yield* Ref.make([promoted, promoted, scratch, promoted]);
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -733,6 +733,7 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
     const launches = yield* Ref.make(0);
     const sends = yield* Ref.make<Array<{ threadId: ThreadId; freshContext?: boolean }>>([]);
     const launched = ThreadId.make("thread:fresh-session-task");
+    const paused = yield* Ref.make(false);
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -745,11 +746,16 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
           }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () =>
-              Effect.succeed({
-                deletedAt: null,
-                archivedAt: null,
-                projectId: ProjectId.make("project:test"),
-              } as never),
+              Effect.map(
+                Ref.get(paused),
+                (value) =>
+                  ({
+                    botSummary: { avatar: 1, paused: value },
+                    deletedAt: null,
+                    archivedAt: null,
+                    projectId: ProjectId.make("project:test"),
+                  }) as never,
+              ),
             sendToThread: (input) =>
               Ref.update(sends, (all) => [
                 ...all,
@@ -798,6 +804,10 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
       const legacy = yield* service.upsert({ ...input, threadId: null });
       assert.equal(legacy.task.threadId, launched);
       assert.equal(legacy.task.threadMode, "fresh_session");
+      yield* Ref.set(paused, true);
+      const failure = yield* Effect.flip(service.runNow({ id: input.id }));
+      assert.match(failure.message, /paused/);
+      yield* Ref.set(paused, false);
       yield* service.runNow({ id: input.id });
 
       assert.equal(yield* Ref.get(launches), 1);

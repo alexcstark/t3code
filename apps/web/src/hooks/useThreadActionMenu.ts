@@ -19,6 +19,7 @@ import { msg } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
+  canConvertToBot,
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
@@ -32,6 +33,7 @@ import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
+  readEnvironmentSupportsBots,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
@@ -46,7 +48,10 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeCanArchive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
@@ -66,6 +71,7 @@ export function useThreadActionMenu(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly projectCwd: string | null;
   readonly onStartRename: () => void;
+  readonly onConvertToBot: (thread: EnvironmentThreadShell) => void;
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
 }) {
@@ -131,14 +137,17 @@ export function useThreadActionMenu(input: {
       const configLoaded = readEnvironmentServerConfigLoaded(threadRef.environmentId);
       const supports = {
         settlement: configLoaded,
-        autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+        autoSettleOptOut:
+          !thread.bot && readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
         snooze: configLoaded,
-        pinning: configLoaded,
-        titleRegeneration: configLoaded,
+        pinning: !thread.bot && configLoaded,
+        titleRegeneration: !thread.bot && configLoaded,
       };
       const isRegeneratingTitle = thread.titleRegeneration != null;
       const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
       const items = buildThreadActionMenuItems({
+        canConvertToBot:
+          canConvertToBot(thread) && readEnvironmentSupportsBots(threadRef.environmentId),
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         canFind: onFind !== undefined,
         branch: thread.branch ?? null,
@@ -196,6 +205,9 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "convert-to-bot":
+          input.onConvertToBot(thread);
+          return;
         case "find":
           onFind?.(threadRef);
           return;

@@ -92,6 +92,7 @@ export interface DeleteProjectInput extends CommandMetadata {
 }
 
 export interface CreateThreadInput extends CommandMetadata {
+  readonly bot?: import("@t3tools/contracts").ThreadBotProfile;
   readonly systemPrompt?: SystemPrompt;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -151,6 +152,10 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly botUpdate?: Extract<
+    OrchestrationV2Command,
+    { type: "thread.metadata.update" }
+  >["botUpdate"];
   readonly systemPrompt?: SystemPrompt | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
@@ -508,6 +513,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
 ) {
   return yield* dispatch({
     type: "thread.create",
+    ...(input.bot === undefined ? {} : { bot: input.bot }),
     ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
     commandId: yield* allocateCommandId(input),
     createdBy: "user",
@@ -726,6 +732,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     let result = null;
     if (
       input.title !== undefined ||
+      input.botUpdate !== undefined ||
       input.group !== undefined ||
       input.branch !== undefined ||
       input.worktreePath !== undefined ||
@@ -736,6 +743,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.botUpdate === undefined ? {} : { botUpdate: input.botUpdate }),
         ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,

@@ -708,9 +708,24 @@ export const layer: Layer.Layer<
           });
         },
       );
+      const slashCommand = isSlashCommandMessage(providerMessage);
+      const bot = projection.thread.bot;
+      const botContext =
+        !bot ||
+        slashCommand ||
+        isProviderCommand(providerMessage) ||
+        (manualResume && unsentResumeMessage === undefined)
+          ? ""
+          : [
+              "Bot: " + projection.thread.title,
+              bot.instructions,
+              ...bot.memories.map((memory) => "Remember: " + memory),
+            ]
+              .filter(Boolean)
+              .join("\n");
       if (
-        expandAssistantCitationsForProvider(providerMessage.text).length >
-        PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        withInlineContext(botContext, expandAssistantCitationsForProvider(providerMessage.text))
+          .length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
         yield* settleRunBeforeStart({
           run,
@@ -1026,7 +1041,6 @@ export const layer: Layer.Layer<
           records: providerMessage.context?.records ?? [],
         }),
       );
-      const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -1268,7 +1282,7 @@ export const layer: Layer.Layer<
             return handoffBudget({
               tokenCap,
               modelContextWindow,
-              userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
+              userText: [restartNote, botContext, userText].filter(Boolean).join("\n\n"),
               attachments: providerMessage.attachments,
               providerThread: budgetProviderThread,
               nativeContextEstimate:
@@ -1937,6 +1951,7 @@ export const layer: Layer.Layer<
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
       const carriesPendingContext =
+        botContext !== "" ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
@@ -2213,7 +2228,12 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            compact ? "" : botContext,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

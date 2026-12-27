@@ -1015,6 +1015,25 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
+        if (active.threadId !== null) {
+          const destination = yield* threadManagement
+            .getThreadShell(active.threadId)
+            .pipe(
+              Effect.mapError((cause) =>
+                taskError("Could not read the destination thread.", { taskId: active.id, cause }),
+              ),
+            );
+          if (
+            destination?.botSummary &&
+            (destination.botSummary.paused || destination.archivedAt !== null)
+          ) {
+            const reason = "This bot's routines are paused.";
+            if (webhook !== undefined) return yield* new WebhookDeliverySkipped({ reason });
+            if (trigger !== "scheduled") return yield* taskError(reason, { taskId: active.id });
+            yield* rescheduleMissedRun(active, startedAt, reason);
+            return { task: active, threadId: null, dispatchFailed: false };
+          }
+        }
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         if (

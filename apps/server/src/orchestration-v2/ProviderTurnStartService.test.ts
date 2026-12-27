@@ -2395,6 +2395,38 @@ effectIt.effect.each([
     }),
 );
 
+effectIt.effect(
+  "a fresh bot session gets current preferences without changing the saved user message",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Check CI",
+        sideChat: { contextRun: "failed" },
+      });
+      const projection = harness.projection();
+      const bot = {
+        avatar: 2,
+        paused: false,
+        revision: CommandId.make("profile"),
+        instructions: "Review regressions",
+        memories: ["Ask before merging"],
+      };
+      harness.setProjection({
+        ...projection,
+        thread: { ...projection.thread, title: "Reviewer", bot },
+        runs: projection.runs.map((run) => ({ ...run, freshContext: true })),
+      });
+      yield* harness.start;
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+        withInlineContext(
+          "Bot: Reviewer\nReview regressions\nRemember: Ask before merging",
+          "Check CI",
+        ),
+      );
+      expect(harness.projection().messages.at(-1)?.text).toBe("Check CI");
+    }),
+);
+
 effectIt.effect.each([
   { scheduled: false, status: "superseded" },
   { scheduled: true, status: "ready" },

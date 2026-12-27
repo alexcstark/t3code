@@ -198,6 +198,7 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
     const runDueWork = yield* Ref.make<Effect.Effect<void>>(Effect.void);
     const sql = yield* SqlClient.SqlClient;
     const outcomeDuringLookup = yield* Ref.make(false);
+    const botPaused = yield* Ref.make(true);
     const layerDependencies = Layer.mergeAll(
       NodeCrypto.layer,
       ManagedPolicy.layerTest(),
@@ -257,11 +258,17 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
             return (yield* Ref.get(thread)) as never;
           }).pipe(Effect.orDie),
         getThreadShell: () =>
-          Effect.succeed({
-            projectId: "project-busy-thread",
-            deletedAt: null,
-            archivedAt: null,
-          } as never),
+          Ref.get(botPaused).pipe(
+            Effect.map(
+              (paused) =>
+                ({
+                  botSummary: { avatar: 0, paused },
+                  projectId: "project-busy-thread",
+                  deletedAt: null,
+                  archivedAt: null,
+                }) as never,
+            ),
+          ),
       }),
       Layer.mock(SecretRequests.SecretRequests)({}),
     );
@@ -283,7 +290,12 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
         }),
       );
 
-      for (let interval = 0; interval < 3; interval++) {
+      yield* TestClock.adjust("61 seconds");
+      yield* Effect.flatten(Ref.get(runDueWork));
+      expect((yield* Ref.get(thread)).messages).toHaveLength(0);
+      expect((yield* service.list()).tasks[0]?.nextRunAt).not.toBe(task.nextRunAt);
+      yield* Ref.set(botPaused, false);
+      for (let interval = 0; interval < 2; interval++) {
         yield* TestClock.adjust("61 seconds");
         yield* Effect.flatten(Ref.get(runDueWork));
       }
