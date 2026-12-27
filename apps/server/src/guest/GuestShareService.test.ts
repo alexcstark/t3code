@@ -493,6 +493,59 @@ const writeItem = (
     return TurnItemId.make(id);
   });
 
+it.effect(
+  "keeps bot instructions, memory and system prompts out of guest snapshots and updates",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, guestShares, credential } = yield* shareThread;
+      const { token } = yield* guestShares.redeem({ credential, name: "Sam" });
+      const save = (revision: CommandId | null, label: string) =>
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          threadId,
+          title: `Visible ${label}`,
+          commandId: CommandId.make(label),
+          botUpdate: {
+            expectedRevision: revision,
+            profile: {
+              avatar: 2,
+              paused: false,
+              instructions: `Private instructions ${label}`,
+              memories: [`Private memory ${label}`],
+            },
+          },
+          ...(revision === null
+            ? {
+                systemPrompt: {
+                  id: "internal",
+                  name: "Private preset",
+                  content: "Private system prompt",
+                },
+              }
+            : {}),
+        });
+      yield* save(null, "before");
+      const events = yield* guestShares.stream(token);
+      yield* save(CommandId.make("before"), "after");
+      yield* orchestrator.dispatch({
+        type: "thread.guest-share.close",
+        commandId: CommandId.make("end-private"),
+        threadId,
+      });
+      const received = Array.from(yield* Stream.runCollect(events));
+      const publicData = JSON.stringify(received);
+      assert.include(publicData, "Visible before");
+      assert.include(publicData, "Visible after");
+      assert.notInclude(publicData, "Private instructions");
+      assert.notInclude(publicData, "Private memory");
+      assert.notInclude(publicData, "Private preset");
+      assert.notInclude(publicData, "Private system prompt");
+      const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+      assert.equal(thread.bot?.instructions, "Private instructions after");
+      assert.equal(thread.systemPrompt?.content, "Private system prompt");
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps the working plan and its tool calls private on a shared thread", () =>
   Effect.gen(function* () {
     const { orchestrator, guestShares, credential } = yield* shareThread;

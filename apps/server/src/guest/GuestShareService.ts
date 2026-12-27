@@ -208,6 +208,18 @@ interface SentReply {
   sources?: ReadonlyArray<string>;
 }
 
+const guestThread = ({
+  bot: _bot,
+  systemPrompt: _prompt,
+  ...thread
+}: OrchestrationV2AppThread): OrchestrationV2AppThread => thread;
+
+function carriesThread(
+  event: OrchestrationV2DomainEvent,
+): event is Extract<OrchestrationV2DomainEvent, { payload: OrchestrationV2AppThread }> {
+  return "lineage" in event.payload && "projectId" in event.payload;
+}
+
 /** The thread record an event carries, for the share and the view. */
 const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread | null => {
   switch (event.type) {
@@ -567,7 +579,13 @@ const make = Effect.gen(function* () {
             event.type !== "working-plan.delivery-updated" &&
             (event.type !== "turn-item.updated" || !isWorkingPlanToolItem(event.payload)),
         ),
-        Stream.map(threadStreamEventItem),
+        Stream.map((stored) => {
+          const item = threadStreamEventItem(stored);
+          const { event } = item;
+          return carriesThread(event)
+            ? { ...item, event: { ...event, payload: guestThread(event.payload) } }
+            : item;
+        }),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
@@ -601,6 +619,7 @@ const make = Effect.gen(function* () {
       snapshotSequence: snapshot.snapshotSequence,
       projection: {
         ...projection,
+        thread: guestThread(projection.thread),
         turnItems: projection.turnItems.filter((item) => !isWorkingPlanToolItem(item)),
         visibleTurnItems: projection.visibleTurnItems.filter(
           (row) => !isWorkingPlanToolItem(row.item),
