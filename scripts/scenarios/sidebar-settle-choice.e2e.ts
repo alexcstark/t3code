@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { expect } from "e2e";
 import { test, WEB } from "./t3.ts";
 
@@ -19,6 +20,12 @@ test(
       await expect(screen.getByText("Settle or delete thread?", { exact: true })).toBeVisible();
     };
     await choose();
+    await browser.evaluate(async () => {
+      const dialog = document.querySelector('[role="alertdialog"]');
+      if (!dialog) throw new Error("Expected the settle or delete dialog.");
+      await Promise.allSettled(dialog.getAnimations().map((animation) => animation.finished));
+      return null;
+    });
     await app.screenshot("settle-or-delete");
     await screen.getByRole("button", "Cancel", { exact: true }).tap();
     await expect(row).toBeVisible();
