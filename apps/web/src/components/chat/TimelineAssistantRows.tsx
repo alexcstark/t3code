@@ -39,6 +39,7 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import { BotAvatar } from "../bots/BotAvatar";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -83,7 +84,14 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5" onClick={handleResponseClick}>
-        <MessageAuthorHeading>{APP_DISPLAY_NAME}</MessageAuthorHeading>
+        {ctx.botIdentity ? (
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <BotAvatar index={ctx.botIdentity.avatar} size={23} />
+            <span className="truncate">{ctx.botIdentity.name}</span>
+          </h3>
+        ) : (
+          <MessageAuthorHeading>{APP_DISPLAY_NAME}</MessageAuthorHeading>
+        )}
         <div data-thread-find-text="true">
           <AssistantCitationSource
             messageId={row.message.id}

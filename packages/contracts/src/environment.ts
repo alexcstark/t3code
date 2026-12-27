@@ -148,6 +148,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server stores a group name on thread.metadata.update and projects it
       on thread shells. Absent on older servers, so clients hide grouping. */
   threadGroups: Schema.optionalKey(Schema.Boolean),
+  threadBots: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   threadVisitedTracking: Schema.optionalKey(Schema.Boolean),
   threadPullRequestLinking: Schema.optionalKey(Schema.Boolean),

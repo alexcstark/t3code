@@ -204,6 +204,7 @@ export interface EnvironmentThreadShell {
   readonly pinnedAt: string | null;
   /** Named group inside the project. Absent on servers that predate groups. */
   readonly group?: string | null;
+  readonly bot?: OrchestrationV2ThreadShell["botSummary"];
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;
   readonly activeOrderKey: string | null;
@@ -363,6 +364,7 @@ export function presentThreadShell(
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
+    ...(thread.botSummary === undefined ? {} : { bot: thread.botSummary }),
     ...(thread.group === undefined ? {} : { group: thread.group }),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
     pinOrderKey: thread.pinOrderKey ?? null,

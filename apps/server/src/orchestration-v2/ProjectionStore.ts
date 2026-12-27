@@ -232,6 +232,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "archivedAt"
   | "settledOverride"
   | "pinnedAt"
+  | "botSummary"
   | "autoSettleDisabledAt"
   | "snoozedUntil"
   | "snoozedAt"
@@ -2046,6 +2047,14 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
+    ...(projection.thread.bot
+      ? {
+          botSummary: {
+            avatar: projection.thread.bot.avatar,
+            paused: projection.thread.bot.paused,
+          },
+        }
+      : {}),
     ...(projection.thread.group === undefined ? {} : { group: projection.thread.group }),
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -2348,6 +2357,14 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
+    ...(input.state.thread.bot
+      ? {
+          botSummary: {
+            avatar: input.state.thread.bot.avatar,
+            paused: input.state.thread.bot.paused,
+          },
+        }
+      : {}),
     ...(input.state.thread.group === undefined ? {} : { group: input.state.thread.group }),
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
@@ -8999,6 +9016,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND json_extract(t.payload_json, '$.settledOverride') IS NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              AND json_extract(t.payload_json, '$.bot') IS NULL
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                 OR NOT EXISTS (

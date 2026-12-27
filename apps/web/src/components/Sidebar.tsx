@@ -203,6 +203,7 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
   buildThreadActionMenuItems,
+  canConvertToBot,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
 import {
@@ -282,6 +283,7 @@ import {
   ComboboxTrigger,
   useComboboxFilter,
 } from "./ui/combobox";
+import { BotList, BotSetup } from "./bots/BotList";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -605,6 +607,7 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
+    ...partition.bots,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -628,6 +631,7 @@ function useSidebarThreads(input: {
     threads,
     workingShelfEnabled,
     searchableThreads: [
+      ...partition.bots,
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
@@ -686,6 +690,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   } = input;
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
+  const bots: EnvironmentThreadShell[] = [];
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -705,6 +710,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   for (const thread of visible) {
     const configLoaded = serverConfigs.has(thread.environmentId);
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    if (
+      thread.bot &&
+      thread.settledOverride !== "settled" &&
+      !effectiveSnoozed(thread, { now: preciseNow })
+    ) {
+      bots.push(thread);
+      continue;
+    }
     if (optimisticDrop?.key === threadKey) {
       const projected = applySidebarThreadDrop(
         thread,
@@ -755,6 +768,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
         });
   const groupedActive = clusterGroups ? orderThreadsByGroup(arrangedActive) : null;
   return {
+    bots: bots.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? sortedPinned
@@ -1432,7 +1446,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const botProjects = projects.filter(
+    (project) =>
+      project.archivedAt == null &&
+      !project.isScratch &&
+      serverConfigs.get(project.environmentId)?.environment?.capabilities?.threadBots === true &&
+      connectedEnvironmentIds.includes(project.environmentId) &&
+      readEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope),
+  );
+  const [botEditor, setBotEditor] = useState<EnvironmentThreadShell | "new" | null>(null);
   const {
+    bots,
     workingShelfEnabled,
     pinnedThreads,
     draggableThreadKeys,
@@ -1719,6 +1743,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
 
+  const currentBotProject =
+    botEditor === "new" && routeRowThreadKey ? threadByKey.get(routeRowThreadKey) : undefined;
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
@@ -2910,6 +2936,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             withMoveToWindowItem(
               buildThreadActionMenuItems({
+                canConvertToBot:
+                  canConvertToBot(thread) &&
+                  serverConfigs.get(thread.environmentId)?.environment?.capabilities?.threadBots ===
+                    true,
                 canOperate: readEnvironmentScope(
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
@@ -2954,10 +2984,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     : null,
                 supports: {
                   settlement: configLoaded,
-                  autoSettleOptOut: supportsAutoSettleOptOut,
+                  autoSettleOptOut: !thread.bot && supportsAutoSettleOptOut,
                   snooze: configLoaded,
-                  pinning: configLoaded,
-                  titleRegeneration: configLoaded,
+                  pinning: !thread.bot && configLoaded,
+                  titleRegeneration: !thread.bot && configLoaded,
                 },
                 snoozePresets,
               }),
@@ -2985,6 +3015,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   thread.environmentId,
                 );
           if (preset) attemptSnooze(threadRef, preset);
+          return;
+        }
+        if (clicked.value === "convert-to-bot") {
+          setBotEditor(thread);
           return;
         }
         if (clicked.value.startsWith("group:")) {
@@ -3602,6 +3636,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads && (bots.length > 0 || botProjects.length > 0) ? (
+            <BotList
+              canCreate={botProjects.length > 0}
+              bots={bots}
+              activeKey={routeRowThreadKey}
+              onOpen={navigateToThread}
+              onNew={() => setBotEditor("new")}
+              onContextMenu={(ref, position) => handleThreadContextMenu(ref, position, "mouse")}
+              environmentLabels={environmentLabelById}
+            />
+          ) : null}
+          {botEditor ? (
+            <BotSetup
+              thread={botEditor === "new" ? null : botEditor}
+              projects={botProjects}
+              preferred={
+                (currentBotProject && {
+                  id: currentBotProject.projectId,
+                  environmentId: currentBotProject.environmentId,
+                }) ??
+                scopedProjectGroups[0]?.memberProjects[0] ??
+                null
+              }
+              environmentLabels={environmentLabelById}
+              onClose={() => setBotEditor(null)}
+              onOpen={navigateToThread}
+            />
+          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <TooltipProvider
@@ -3689,6 +3751,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!isSearchingThreads &&
           !hasProjectFolders &&
           visibleDraftSessionCount === 0 &&
+          bots.length === 0 &&
           pinnedThreads.length +
             activeThreads.length +
             workingThreads.length +

@@ -1,10 +1,21 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ContextMenuItem } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
+export function canConvertToBot(thread: EnvironmentThreadShell) {
+  return (
+    !thread.bot &&
+    thread.lineage.parentThreadId === null &&
+    !thread.workflowRun &&
+    thread.archivedAt == null
+  );
+}
+
 export type ThreadActionMenuId =
+  | "convert-to-bot"
   | "find"
   | "new-thread-on-branch"
   | "filter-by-project"
@@ -98,6 +109,7 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  readonly canConvertToBot?: boolean;
   readonly canOperate: boolean;
   readonly canFind?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
@@ -336,6 +348,9 @@ export function buildThreadActionMenuItems(
         { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
       ],
     },
+    ...(state.canConvertToBot
+      ? [{ id: "convert-to-bot" as const, label: resolve(msg("Convert to bot")), icon: "bot" }]
+      : []),
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",

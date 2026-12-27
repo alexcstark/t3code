@@ -21,6 +21,8 @@ import ProjectScriptsControl, {
 } from "../ProjectScriptsControl";
 import { T, useGT } from "gt-react";
 import { useState, type ComponentProps } from "react";
+import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import { BotDetails } from "../bots/BotDetails";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -56,6 +58,7 @@ interface ThreadDetailsPanelProps extends Pick<
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  botProjection?: ThreadStructure | undefined;
   projectId: ProjectId;
   worktreePath: string | null;
   isServerThread: boolean;
@@ -202,6 +205,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
+            {props.botProjection?.thread.bot ? (
+              <BotDetails
+                key={props.threadId}
+                environmentId={props.environmentId}
+                thread={props.botProjection.thread}
+                bot={props.botProjection.thread.bot}
+                subagents={props.botProjection.subagents}
+              />
+            ) : null}
             <div className="group/details-items">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
@@ -310,7 +322,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
               ) : null}
 
-              {density === "full" && !props.draftId && visible.automations ? (
+              {density === "full" &&
+              !props.draftId &&
+              visible.automations &&
+              !props.botProjection ? (
                 <ThreadAutomationsPanel
                   environmentId={props.environmentId}
                   threadId={props.threadId}

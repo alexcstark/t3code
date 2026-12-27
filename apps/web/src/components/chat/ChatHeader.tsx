@@ -1,3 +1,6 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { BotSetup } from "../bots/BotList";
+import { BotAvatar } from "../bots/BotAvatar";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -49,6 +52,7 @@ interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  botAvatar?: number | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -74,6 +78,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  botAvatar,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -199,7 +204,9 @@ export const ChatHeader = memo(function ChatHeader({
       }
     });
   };
+  const [conversion, setConversion] = useState<EnvironmentThreadShell | null>(null);
   const { openMenu, closeMenu } = useThreadActionMenu({
+    onConvertToBot: setConversion,
     threadRef: isServerThread ? activeThreadRef : null,
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
@@ -367,6 +374,7 @@ export const ChatHeader = memo(function ChatHeader({
                   />
                 }
               >
+                {botAvatar !== undefined ? <BotAvatar index={botAvatar} size={21} /> : null}
                 <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                   <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
                 </h2>
@@ -411,6 +419,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {conversion ? <BotSetup thread={conversion} onClose={() => setConversion(null)} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
