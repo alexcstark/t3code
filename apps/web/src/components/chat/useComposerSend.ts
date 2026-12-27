@@ -66,7 +66,7 @@ import {
   type ComposerSubmissionIntent,
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
-import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
+import type { ChatMessage } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -446,6 +446,7 @@ export function useComposerSend(input: ComposerSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
+    systemPrompt: draftThread?.systemPrompt ?? null,
     startFromOrigin,
     worktreeRepositories,
     resetLocalDispatch,
@@ -559,9 +560,9 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "info",
-          title: m(msg("Annotation attached to draft")),
+          title: m(msg`Annotation attached to draft`),
           description: m(
-            msg("Sending is unavailable right now. Finish the current action, then send."),
+            msg`Sending is unavailable right now. Finish the current action, then send.`,
           ),
         }),
       );
@@ -592,8 +593,8 @@ export function useComposerSend(input: ComposerSendInput) {
         toastManager.add(
           stackedThreadToast({
             type: "info",
-            title: m(msg("Still sending your previous message.")),
-            description: m(msg("Send again once it goes through or fails.")),
+            title: m(msg`Still sending your previous message.`),
+            description: m(msg`Send again once it goes through or fails.`),
           }),
         );
       }
@@ -625,8 +626,8 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add({
         ...stackedThreadToast({
           type: "warning",
-          title: m(msg("Not connected: message not sent")),
-          description: m(msg("Reconnecting to the environment. Try again once it is connected.")),
+          title: m(msg`Not connected: message not sent`),
+          description: m(msg`Reconnecting to the environment. Try again once it is connected.`),
         }),
         id: `chat-send-environment-unavailable:${toastSlot}`,
       });
@@ -637,7 +638,7 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Side chat not started")),
+          title: m(msg`Side chat not started`),
           description: sideChatDisabledReason,
         }),
       );
@@ -691,7 +692,7 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Attached thread is on another machine")),
+          title: m(msg`Attached thread is on another machine`),
           description:
             owner === null
               ? m(
@@ -734,8 +735,8 @@ export function useComposerSend(input: ComposerSendInput) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
-            title: m(msg("Side chat not started")),
-            description: m(msg("Remove the attachments and context, then send it again.")),
+            title: m(msg`Side chat not started`),
+            description: m(msg`Remove the attachments and context, then send it again.`),
           }),
         );
         return;
@@ -798,7 +799,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const error = squashAtomCommandFailure(started);
         setThreadError(
           activeThread.id,
-          error instanceof Error ? error.message : m(msg("Could not start a side chat.")),
+          error instanceof Error ? error.message : m(msg`Could not start a side chat.`),
         );
       }
       if (sendsDraft) {
@@ -866,7 +867,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (multipleModelBlock === "server-outdated") {
       setThreadError(
         activeThread.id,
-        m(msg("Update this server before starting multiple models.")),
+        m(msg`Update this server before starting multiple models.`),
       );
       return;
     }
@@ -874,9 +875,9 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Choose models and a base branch")),
+          title: m(msg`Choose models and a base branch`),
           description: m(
-            msg("Multiple models need a new thread in a Git project. Each gets its own worktree."),
+            msg`Multiple models need a new thread in a Git project. Each gets its own worktree.`,
           ),
         }),
       );
@@ -890,6 +891,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      interactionMode,
       selectedProvider: ctxSelectedProvider,
       selectedModel: ctxSelectedModel,
       selectedProviderModels: ctxSelectedProviderModels,
@@ -920,9 +922,9 @@ export function useComposerSend(input: ComposerSendInput) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
-            title: m(msg("Queued message not updated")),
+            title: m(msg`Queued message not updated`),
             description: m(
-              msg("A queued message can't move to a side chat. Remove /side or /btw to save it."),
+              msg`A queued message can't move to a side chat. Remove /side or /btw to save it.`,
             ),
           }),
         );
@@ -979,8 +981,8 @@ export function useComposerSend(input: ComposerSendInput) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
-            title: m(msg("Start a Codex thread first")),
-            description: m(msg("Send a message before you submit feedback.")),
+            title: m(msg`Start a Codex thread first`),
+            description: m(msg`Send a message before you submit feedback.`),
           }),
         );
         return;
@@ -1064,8 +1066,8 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: m(msg("Choose a project first")),
-          description: m(msg("This draft no longer points to an available project.")),
+          title: m(msg`Choose a project first`),
+          description: m(msg`This draft no longer points to an available project.`),
         }),
       );
       return;
@@ -1126,7 +1128,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ) {
         setThreadError(
           threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
+          m(msg`Draft changed while preparing this message. Review it and send again.`),
         );
         return;
       }
@@ -1158,7 +1160,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (missingWorktreeBaseBranch) {
       setThreadError(
         threadIdForSend,
-        m(msg("Select a base branch before sending in New worktree mode.")),
+        m(msg`Select a base branch before sending in New worktree mode.`),
       );
       return;
     }
@@ -1203,7 +1205,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ) {
         setThreadError(
           threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
+          m(msg`Draft changed while preparing this message. Review it and send again.`),
         );
         return;
       }
@@ -1316,7 +1318,7 @@ export function useComposerSend(input: ComposerSendInput) {
       sendInFlightRef.current = false;
       setThreadError(
         threadIdForSend,
-        m(msg("Draft changed while preparing this message. Review it and send again.")),
+        m(msg`Draft changed while preparing this message. Review it and send again.`),
       );
       setDockedDraftHeroThreadKey((currentThreadKey) =>
         currentThreadKey === activeThreadKey ? null : currentThreadKey,
@@ -1331,7 +1333,7 @@ export function useComposerSend(input: ComposerSendInput) {
       setThreadError(
         threadIdForSend,
         attachmentCapabilitiesBeforeDispatch.fileBlockReason ??
-          m(msg("This connection cannot change threads.")),
+          m(msg`This connection cannot change threads.`),
       );
       setDockedDraftHeroThreadKey((currentThreadKey) =>
         currentThreadKey === activeThreadKey ? null : currentThreadKey,
@@ -1353,7 +1355,7 @@ export function useComposerSend(input: ComposerSendInput) {
         sendInFlightRef.current = false;
         setThreadError(
           threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
+          m(msg`Draft changed while preparing this message. Review it and send again.`),
         );
         setDockedDraftHeroThreadKey((currentThreadKey) =>
           currentThreadKey === activeThreadKey ? null : currentThreadKey,
@@ -1363,7 +1365,7 @@ export function useComposerSend(input: ComposerSendInput) {
       const uploadBlockReason =
         readLiveAttachmentCapabilities().fileBlockReason ??
         (getUploadedAttachments({ environmentId, images: composerAttachmentsSnapshot }) === null
-          ? m(msg("Retry or remove failed uploads before sending."))
+          ? m(msg`Retry or remove failed uploads before sending.`)
           : null);
       if (uploadBlockReason !== null) {
         sendInFlightRef.current = false;
@@ -1432,7 +1434,7 @@ export function useComposerSend(input: ComposerSendInput) {
         if (composerAttachmentsSnapshot.length > 0 || outgoingMessageContext !== undefined) {
           setThreadError(
             threadIdForSend,
-            m(msg("Send approval feedback without attachments or added context.")),
+            m(msg`Send approval feedback without attachments or added context.`),
           );
           sendInFlightRef.current = false;
           return;
@@ -1503,7 +1505,7 @@ export function useComposerSend(input: ComposerSendInput) {
           toastManager.add({
             type: "info",
             title: notice,
-            description: m(msg("Send again when it's ready.")),
+            description: m(msg`Send again when it's ready.`),
           });
         }
         return;
@@ -1540,6 +1542,7 @@ export function useComposerSend(input: ComposerSendInput) {
         branch: activeThreadBranch!,
         selections: multipleModelSelections,
         targets: multipleTargets,
+        interactionMode,
         sendSnapshot,
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
@@ -1627,7 +1630,7 @@ export function useComposerSend(input: ComposerSendInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode,
       });
       if (settingsResult._tag === "Failure") {
         failure = settingsResult;
@@ -1666,7 +1669,7 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           modelSelection: ctxSelectedModelSelection,
           runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
+          interactionMode,
           waitForSession: true,
         },
       });
@@ -1686,10 +1689,13 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     createThread: {
                       projectId: activeProject.id,
+                      ...(draftThread?.systemPrompt
+                        ? { systemPrompt: draftThread.systemPrompt }
+                        : {}),
                       title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
-                      interactionMode: DEFAULT_INTERACTION_MODE,
+                      interactionMode,
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
@@ -1751,7 +1757,7 @@ export function useComposerSend(input: ComposerSendInput) {
           modelSelection: ctxSelectedModelSelection,
           titleSeed: title,
           runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
+          interactionMode,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
@@ -1778,7 +1784,7 @@ export function useComposerSend(input: ComposerSendInput) {
           toastManager.add(
             stackedThreadToast({
               type: "warning",
-              title: m(msg("Could not open a fresh composer")),
+              title: m(msg`Could not open a fresh composer`),
               description: thrownErrorMessage(error, m) ?? undefined,
             }),
           );
@@ -1825,7 +1831,7 @@ export function useComposerSend(input: ComposerSendInput) {
           if (backgroundDraftOpened) {
             toastManager.add({
               type: "success",
-              title: m(msg("Started in background")),
+              title: m(msg`Started in background`),
               timeout: 5_000,
               actionProps: {
                 children: m(msg({ context: "verb, opens the background thread" })`Open`),
@@ -1928,18 +1934,18 @@ export function useComposerSend(input: ComposerSendInput) {
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
-              ? m(msg("Message may not have been sent"))
-              : m(msg("Message not sent")),
+              ? m(msg`Message may not have been sent`)
+              : m(msg`Message not sent`),
             description: hasText
-              ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
-              : m(msg("Your new draft was kept.")),
+              ? m(msg`Your new draft was kept. Copy the failed message to send it again.`)
+              : m(msg`Your new draft was kept.`),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
             ...(hasText
               ? {
                   actionProps: {
-                    children: m(msg("Copy message")),
+                    children: m(msg`Copy message`),
                     onClick: () => {
                       if (failedFragment) {
                         rememberCopiedComposerAttachments(environmentId, failedFiles);
@@ -1952,7 +1958,7 @@ export function useComposerSend(input: ComposerSendInput) {
                           unavailableMessage: msg(
                             "Clipboard API is unavailable while copying failed message.",
                           ),
-                          failureMessage: msg("Failed to copy failed message to the clipboard."),
+                          failureMessage: msg`Failed to copy failed message to the clipboard.`,
                         },
                         failedFragment
                           ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: failedFragment }
@@ -1965,7 +1971,7 @@ export function useComposerSend(input: ComposerSendInput) {
                             title:
                               error instanceof Error
                                 ? error.message
-                                : m(msg("Failed to copy failed message to the clipboard.")),
+                                : m(msg`Failed to copy failed message to the clipboard.`),
                           }),
                         );
                       });
@@ -1992,7 +1998,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(
           threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+          thrownErrorMessage(error, m) ?? m(msg`Failed to send message.`),
         );
         if (
           draftId &&
@@ -2003,11 +2009,11 @@ export function useComposerSend(input: ComposerSendInput) {
               type: "error",
               title:
                 submissionIntent === "background"
-                  ? m(msg("Background task failed"))
-                  : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+                  ? m(msg`Background task failed`)
+                  : m(msg`Could not start thread`),
+              description: thrownErrorMessage(error, m) ?? m(msg`Failed to send message.`),
               actionProps: {
-                children: m(msg("Open draft")),
+                children: m(msg`Open draft`),
                 onClick: () => {
                   void navigate({ to: "/draft/$draftId", params: { draftId } });
                 },
@@ -2041,11 +2047,11 @@ export function useComposerSend(input: ComposerSendInput) {
         id: notSentToastId,
         ...stackedThreadToast({
           type: "warning",
-          title: m(msg("Message not sent")),
-          description: m(msg("Your new draft was kept.")),
+          title: m(msg`Message not sent`),
+          description: m(msg`Your new draft was kept.`),
           timeout: 0,
           actionProps: {
-            children: m(msg("Open draft")),
+            children: m(msg`Open draft`),
             onClick: () => {
               void navigate({ to: "/draft/$draftId", params: { draftId } });
             },
@@ -2056,7 +2062,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     setThreadError(
       activeThread.id,
-      m(msg("Draft changed while preparing this message. Review it and send again.")),
+      m(msg`Draft changed while preparing this message. Review it and send again.`),
     );
   };
   const waitBeforeSend = async <T>(pending: Promise<T>) => {

@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -9,6 +10,7 @@ import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
+  type ComposerPlanMode,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -54,6 +56,7 @@ export function ComposerControlsBar(props: {
   effortDisplay: EffortDisplay;
   /** The strip under a new thread names the permissions, so the row does not repeat them. */
   permissionsShownInStrip: boolean;
+  planMode: ComposerPlanMode | null;
   compatibleRuntimeMode: RuntimeMode;
   defaultRuntimeMode: RuntimeMode | undefined;
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
@@ -74,13 +77,14 @@ export function ComposerControlsBar(props: {
   selectedModelSelection: ModelSelection;
   onProviderModelSelect: ChatComposerProps["onProviderModelSelect"];
   activeThreadModelSelection: ChatComposerProps["activeThreadModelSelection"];
-  selectedModelForPickerWithCustomFallback: string;
+  selectedModelForPickerWithCustomSource: string;
   lockedProvider: ChatComposerProps["lockedProvider"];
   lockedContinuationGroupKey: string | null;
   providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   keybindings: ChatComposerProps["keybindings"];
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   terminalOpen: boolean;
+  currentThreadId?: ThreadId | null;
   modelPickerOpen: boolean;
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
@@ -119,7 +123,7 @@ export function ComposerControlsBar(props: {
     selectedModelSelection,
     onProviderModelSelect,
     activeThreadModelSelection,
-    selectedModelForPickerWithCustomFallback,
+    selectedModelForPickerWithCustomSource,
     lockedProvider,
     lockedContinuationGroupKey,
     providerInstanceEntries,
@@ -140,6 +144,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
+    planModeAvailable: props.planMode !== null,
     matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
@@ -170,6 +175,7 @@ export function ComposerControlsBar(props: {
           id: "mode",
           content: (
             <ComposerFooterModeControls
+              planMode={props.planMode}
               runtimeMode={compatibleRuntimeMode}
               runtimeModeOptions={compatibleRuntimeModeOptions}
               size={controlSize}
@@ -187,6 +193,7 @@ export function ComposerControlsBar(props: {
     <ComposerModelPicker
       environmentId={environmentId}
       workspaceCwd={props.workspaceCwd}
+      {...(props.currentThreadId !== undefined ? { currentThreadId: props.currentThreadId } : {})}
       compact={false}
       isComposerOwned
       // The trigger grows away from this edge when its model or effort label changes.
@@ -204,8 +211,8 @@ export function ComposerControlsBar(props: {
       }
       model={
         providerCatalogPending
-          ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
-          : selectedModelForPickerWithCustomFallback
+          ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomSource)
+          : selectedModelForPickerWithCustomSource
       }
       lockedProvider={lockedProvider}
       lockedContinuationGroupKey={lockedContinuationGroupKey}
@@ -300,6 +307,7 @@ export function ComposerControlsBar(props: {
           )}
         >
           <CompactComposerControlsMenu
+            planMode={props.planMode}
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}

@@ -75,6 +75,7 @@
     "./secretReference": "./src/secretReference.ts",
     "./secretRequest": "./src/secretRequest.ts",
     "./server": "./src/server.ts",
+    "./systemPrompts": "./src/systemPrompts.ts",
     "./settings": "./src/settings.ts",
     "./settingsSecretValue": "./src/settingsSecretValue.ts",
     "./sourceControl": "./src/sourceControl.ts",

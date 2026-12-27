@@ -73,6 +73,7 @@ import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { SystemPromptsSettings } from "./SystemPromptsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState, useRunningAppVersion } from "../../state/desktopUpdate";
@@ -890,6 +891,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SystemPromptsSettings />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow

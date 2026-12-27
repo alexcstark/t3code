@@ -1,6 +1,7 @@
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
+import { SystemPromptsSettings } from "./components/SystemPromptsSettings";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -238,14 +239,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const rememberedApprovals =
     props.page === "threads" ? projectToolApprovals(targets, projectGroups) : [];
-  const write = (patch: ServerSettingsPatch) => {
+  const write = async (patch: ServerSettingsPatch) => {
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
         key: targetsKey,
         patch: queued?.key === targetsKey ? { ...queued.patch, ...patch } : patch,
       };
-      return;
+      return false;
     }
     if (
       !hasConnectedSelection ||
@@ -253,13 +254,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
       )
     )
-      return;
+      return false;
     const writes = planServerSettingsWrites(targets, projectSelected, patch);
-    if (writes.length === 0) return;
+    if (writes.length === 0) return false;
     writeInFlight.current = true;
     setPendingTargets(targets);
     setPendingWrites((count) => count + 1);
-    void writeSettings(targets, writes).finally(() => {
+    return writeSettings(targets, writes).finally(() => {
       writeInFlight.current = false;
       setPendingTargets(null);
       setPendingWrites((count) => count - 1);
@@ -344,6 +345,17 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                <SystemPromptsSettings
+                  key={targets.map((target) => target.environment.environmentId).join(",")}
+                  prompts={reference.settings.systemPrompts}
+                  disabled={
+                    disabledFor("systemPrompts") ||
+                    targets.length !== 1 ||
+                    reference.environment.serverConfig.environment.capabilities.systemPrompts !==
+                      true
+                  }
+                  onChange={(systemPrompts) => write({ systemPrompts })}
+                />
                 <SettingsSection
                   title={gt`Default workspace`}
                   footer={managed("defaultThreadEnvMode")}

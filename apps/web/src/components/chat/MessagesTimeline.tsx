@@ -55,6 +55,7 @@ import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
+const NOOP_RESPONSE_CLICK = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
 const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
 
@@ -289,6 +290,7 @@ interface MessagesTimelineProps {
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
+  onResponseClick?: () => void;
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
@@ -435,6 +437,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
+  onResponseClick = NOOP_RESPONSE_CLICK,
   isWorking,
   syncing = false,
   runlessWorkActive = false,
@@ -1571,6 +1574,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleAttemptFold,
     onToggleWorkGroup,
     onToggleWorkEntry,
+    onResponseClick,
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,

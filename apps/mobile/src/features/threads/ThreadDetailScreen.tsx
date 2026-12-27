@@ -1,4 +1,6 @@
+import type { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { WorkingPlanImportAction } from "./WorkingPlanInspector";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -8,6 +10,7 @@ import { useForkFromRun } from "./useForkFromRun";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { ThreadSystemPromptPicker } from "./ThreadSystemPromptPicker";
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -276,6 +279,7 @@ import { reviewPrompt } from "../app-store/reviewPrompt";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
 export interface ThreadDetailScreenProps {
+  readonly workingPlanImport?: WorkingPlanImportAction | null;
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
@@ -288,6 +292,7 @@ export interface ThreadDetailScreenProps {
     readonly sendBlockedReason: string | null;
     readonly interactionLocked: boolean;
   };
+  readonly systemPrompt?: SystemPrompt;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly canOperateThread: boolean;
   readonly selectedThread: EnvironmentThreadShell;
@@ -2323,6 +2328,13 @@ function ThreadDetailBody(
                     </View>
                   ) : (
                     <>
+                      {props.systemPrompt ? (
+                        <ThreadSystemPromptPicker
+                          selected={props.systemPrompt}
+                          prompts={[]}
+                          disabled={false}
+                        />
+                      ) : null}
                       <ThreadComposer
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}

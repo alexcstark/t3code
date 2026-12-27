@@ -1,3 +1,4 @@
+import type { WorkingPlan } from "@t3tools/contracts/orchestrationV2";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
@@ -6,6 +7,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
+  type RunId,
   ThreadId,
   type NodeId,
 } from "@t3tools/contracts/baseSchemas";
@@ -25,6 +27,7 @@ import * as EventSink from "./EventSink.ts";
 import { isLaunchCompletion, withMessageReferences } from "./NotificationMailbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { formatWorkingPlanUpdate } from "./workingPlanContext.ts";
 
 const INTERRUPT_CONFIRMATION_TIMEOUT = "2 seconds";
 
@@ -67,6 +70,14 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly messageId: MessageId;
     readonly modelSelection?: ModelSelection;
   }) => Effect.Effect<void, ProviderTurnControlError>;
+  readonly steerWorkingPlan: (input: {
+    readonly threadId: ThreadId;
+    readonly providerSessionId: ProviderSessionId;
+    readonly providerThreadId: ProviderThreadId;
+    readonly providerTurnId: ProviderTurnId;
+    readonly runId: RunId;
+    readonly plan: WorkingPlan;
+  }) => Effect.Effect<"sent" | "next_turn">;
   /** Best effort: a turn that ended or moved sessions picks the selection up when it next starts. */
   readonly applyModelSelection: (input: {
     readonly threadId: ThreadId;
@@ -126,6 +137,7 @@ export const layer: Layer.Layer<
       readonly providerThreadId: ProviderThreadId;
       readonly providerTurnId: ProviderTurnId;
       readonly operation: "interrupt" | "restart" | "steer";
+      readonly runId?: RunId;
       readonly messageId?: MessageId;
     }) {
       const context = yield* projections.getProviderControlContext(input.threadId, input);
@@ -398,6 +410,59 @@ export const layer: Layer.Layer<
                     providerTurnId: input.providerTurnId,
                     cause,
                   }),
+            ),
+          ),
+      ),
+      steerWorkingPlan: Effect.fn("ProviderTurnControlService.steerWorkingPlan")(
+        function* (input) {
+          const loaded = yield* load({ ...input, operation: "steer" });
+          const { run } = loaded.context;
+          if (
+            run?.id !== input.runId ||
+            run.status !== "running" ||
+            loaded.providerTurn.status !== "running" ||
+            run.freshContext === true ||
+            Option.isNone(loaded.session) ||
+            !loaded.session.value.providerSession.capabilities.turns.supportsActiveSteering
+          )
+            return "next_turn" as const;
+
+          const previous = yield* projections.getWorkingPlanBaseline(input.threadId, input.runId);
+          if (previous?.revision === input.plan.revision) return "sent" as const;
+          yield* loaded.session.value.steerTurn({
+            threadId: input.threadId,
+            runId: input.runId,
+            providerThread: loaded.providerThread,
+            providerTurnId: loaded.providerTurn.id,
+            message: {
+              messageId: MessageId.make(`working-plan:${input.runId}:${input.plan.revision}`),
+              text: formatWorkingPlanUpdate(input.plan, previous),
+              attachments: [],
+              createdBy: "user",
+              creationSource: "server",
+            },
+          });
+          yield* projections
+            .recordWorkingPlanBaseline(input.threadId, input.runId, input.plan)
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not record the accepted working plan", {
+                  threadId: input.threadId,
+                  runId: input.runId,
+                  cause,
+                }),
+              ),
+            );
+          return "sent" as const;
+        },
+        (effect, input) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logDebug("Working plan delivery deferred to the next turn", {
+                threadId: input.threadId,
+                runId: input.runId,
+                cause,
+              }).pipe(Effect.as("next_turn" as const)),
             ),
           ),
       ),

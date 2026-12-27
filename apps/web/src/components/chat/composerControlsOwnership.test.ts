@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 const base = {
+  planModeAvailable: false,
   matchesDefault: true,
   collapsed: false,
   measuredHiddenBlockCount: 0,

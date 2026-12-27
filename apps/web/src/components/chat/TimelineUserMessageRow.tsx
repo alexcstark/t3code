@@ -72,6 +72,7 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { ChatPromptMarker } from "./ChatPromptMarker";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -858,6 +859,7 @@ function UserTimelineRow({
         ? ""
         : reference.label,
     ).trim() === "";
+  const fullRow = userMessage.attribution === null && !mediaOnly && !fileCardsOnly && !audioOnly;
   // Files sent with words sit above the bubble as cards, as media does; the words keep their names.
   const filesAboveText =
     !folded &&
@@ -1126,7 +1128,7 @@ function UserTimelineRow({
 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const floatActions = !fullRow && row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
       className={cn(
@@ -1189,8 +1191,12 @@ function UserTimelineRow({
     ) : null;
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
+      className={cn(
+        "group @container flex flex-col gap-1",
+        fullRow ? "relative items-start" : "items-end",
+      )}
       data-user-message-attribution={folded ? "agent" : undefined}
+      data-user-message-layout={fullRow ? "row" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
         <p
@@ -1208,7 +1214,7 @@ function UserTimelineRow({
       ) : null}
       <UserMessageDeliveryMarker row={row} />
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className={cn("flex max-w-[80%]", fullRow ? "justify-start" : "justify-end")}>
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1229,18 +1235,24 @@ function UserTimelineRow({
       ) : null}
       <div
         className={cn(
-          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
-          (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
-          row.groupedWithNext && "rounded-br-md",
+          "relative min-w-0 text-message-foreground",
+          fullRow ? "w-full" : "max-w-[80%] rounded-2xl",
+          !fullRow && (mediaAboveText || row.groupedWithPrevious) && "rounded-tr-md",
+          !fullRow && row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
-          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+            : !fullRow && !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+          !folded &&
+            !mediaOnly &&
+            !fileCardsOnly &&
+            !audioOnly &&
+            (fullRow ? "pt-3 pe-3 pb-1 ps-5" : "p-3"),
           folded && expanded && "w-full",
         )}
         data-user-message-bubble=""
       >
+        {fullRow ? <ChatPromptMarker className="start-0 top-3" /> : null}
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText || filesAboveText ? null : (
           <MessageAuthorHeading>

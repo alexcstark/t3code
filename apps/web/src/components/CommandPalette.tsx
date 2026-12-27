@@ -1,3 +1,6 @@
+import { ListChecks } from "lucide-react";
+import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useUiStateStore } from "../uiStateStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -325,6 +328,11 @@ function openIntentView(
       return {
         addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: ADD_PROJECT_ENTRY_GROUP, label: "", items: [] }],
+      };
+    case "switch-project":
+      return {
+        addonIcon: <FolderIcon className={ADDON_ICON_CLASS} />,
+        groups: [{ value: "switch-project", label: resolve(msg("Projects")), items: [] }],
       };
     case "new-thread-in":
       return {
@@ -1022,6 +1030,10 @@ function OpenCommandPaletteDialog(props: {
 
   const openProjectFromSearch = async (project: (typeof projects)[number]) => {
     const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+    if (group) {
+      useThreadSelectionStore.getState().clearSelection();
+      useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
+    }
     const groupedProjectKeys = group
       ? new Set(
           group.memberProjectRefs.map(
@@ -1534,6 +1546,28 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  if (previewPanelThreadRef && activeThreadServerConfig?.environment.capabilities.workingPlan) {
+    actionItems.push({
+      kind: "action",
+      value: "open-working-plan",
+      title: gt`Open working plan`,
+      searchTerms: ["plan", "steps", "checklist", "notes"],
+      icon: <ListChecks className={ITEM_ICON_CLASS} />,
+      run: async () => { useRightPanelStore.getState().open(previewPanelThreadRef, "working-plan"); },
+    });
+  }
+  if (projectSearchItems.length > 0) {
+    actionItems.push({
+      kind: "submenu",
+      value: "action:switch-project",
+      searchTerms: ["switch project","open project","go to project","jump"],
+      title: gt`Switch project...`,
+      icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+      addonIcon: <FolderIcon className={ADDON_ICON_CLASS} />,
+      shortcutCommand: "project.switch",
+      groups: [{value:"switch-project",label:gt`Projects`,items:projectSearchItems}],
+    });
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -2172,6 +2206,7 @@ function OpenCommandPaletteDialog(props: {
         ? addProjectEntryGroups()
         : currentView?.groups[0]?.value === "environments"
           ? addProjectEnvironmentGroups
+          : currentView?.groups[0]?.value === "switch-project" ? [{value:"switch-project", label:gt`Projects`, items:projectSearchItems}]
           : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
             ? [
                 {

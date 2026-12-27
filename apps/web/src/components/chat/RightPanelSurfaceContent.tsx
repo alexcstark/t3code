@@ -77,6 +77,8 @@ interface RightPanelFileProps {
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
+import { WorkingPlanPanel, type WorkingPlanPanelProps } from "./WorkingPlanPanel";
+
 interface RightPanelSurfaceContentProps {
   readonly surface: RightPanelSurface | null;
   /** Every open tab of this panel; a kept document leaves when its tab closes. */
@@ -102,6 +104,7 @@ interface RightPanelSurfaceContentProps {
   readonly terminal: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
+  readonly workingPlan?: Omit<WorkingPlanPanelProps, "threadRef"> | undefined;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
   readonly onBackToSubagents?: (() => void) | undefined;
@@ -253,6 +256,14 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
   const gt = useGT();
   if (surface === null) return null;
   switch (surface.kind) {
+    case "working-plan":
+      return props.workingPlan ? (
+        <WorkingPlanPanel
+          key={scopedThreadKey(threadRef)}
+          threadRef={threadRef}
+          {...props.workingPlan}
+        />
+      ) : null;
     case "preview":
       return (
         <Suspense fallback={null}>

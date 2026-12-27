@@ -1154,6 +1154,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           readonly browser: boolean;
           readonly backgroundWait: boolean;
           readonly runtime: string | undefined;
+          readonly systemPrompt: string | undefined;
         } | null>(null);
         // Servers the team MCP policy rejected, left out of later turns so they skip the failed start.
         const blockedMcpServers = yield* Ref.make<ReadonlySet<string>>(new Set());
@@ -2683,6 +2684,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   device: false,
                   browser: false,
                   backgroundWait: false,
+                  systemPrompt: undefined,
                   runtime: undefined,
                 });
                 yield* Ref.update(interruptedPrompt, (current) =>
@@ -3134,6 +3136,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             browserInstructionsDelivered: delivered.browser,
             providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
             providerInstructionsDelivered: delivered.backgroundWait,
+            ...(turnInput.runtimePolicy.systemPrompt === undefined
+              ? {}
+              : { systemPrompt: turnInput.runtimePolicy.systemPrompt }),
           });
           const userText =
             interrupted === undefined
@@ -3228,15 +3233,23 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               },
             );
             const known = yield* Ref.get(told);
-            // A conversation this process has not sent to was told on its first run.
+            // Resumed conversations already got defaults; overrides need confirmed delivery.
             const delivered =
               known?.agent === agent.nativeThreadId
-                ? known
+                ? {
+                    ...known,
+                    orchestration:
+                      known.orchestration &&
+                      known.systemPrompt === turnInput.runtimePolicy.systemPrompt,
+                  }
                 : {
-                    orchestration: turnInput.nativeThreadHasTurns ?? turnInput.runOrdinal > 1,
+                    orchestration:
+                      turnInput.runtimePolicy.systemPrompt === undefined &&
+                      (turnInput.nativeThreadHasTurns ?? turnInput.runOrdinal > 1),
                     device: false,
                     browser: false,
                     backgroundWait: false,
+                    systemPrompt: undefined,
                     runtime: undefined,
                   };
             const interrupted = yield* Ref.get(interruptedPrompt);
@@ -3397,12 +3410,17 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             if (resume === undefined) {
               yield* Ref.set(told, {
                 agent: agent.nativeThreadId,
-                orchestration: !compacted && (delivered.orchestration || mcpServers !== undefined),
+                orchestration:
+                  !compacted &&
+                  (delivered.orchestration ||
+                    mcpServers !== undefined ||
+                    turnInput.runtimePolicy.systemPrompt !== undefined),
                 device: !compacted && hasDeviceTools,
                 browser: !compacted && hasBrowserTools,
                 backgroundWait:
                   !compacted && (delivered.backgroundWait || mcpServers !== undefined),
                 runtime: compacted ? undefined : delivered.runtime,
+                systemPrompt: turnInput.runtimePolicy.systemPrompt,
               });
             }
             if (!compacted && resume !== "native") {
@@ -3967,6 +3985,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     device: false,
                     browser: false,
                     backgroundWait: false,
+                    systemPrompt: undefined,
                     runtime: undefined,
                   }),
                   Ref.set(interruptedPrompt, null),

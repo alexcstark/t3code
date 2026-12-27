@@ -1,3 +1,4 @@
+import { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { type M, msg } from "gt-react-native";
 import {
   clampFileAttachmentUploadBytes,
@@ -50,6 +51,7 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 const THREAD_OUTBOX_SCHEMA_VERSION = 4;
 
 const QueuedThreadCreationSchema = Schema.Struct({
+  systemPrompt: Schema.optional(SystemPrompt),
   projectId: ProjectId,
   projectTitle: Schema.optional(Schema.String),
   projectCwd: Schema.optional(Schema.String),
@@ -88,6 +90,7 @@ const decodeStoredQueuedThreadMessage = Schema.decodeUnknownSync(QueuedThreadMes
 const encodeStoredQueuedThreadMessage = Schema.encodeUnknownSync(QueuedThreadMessageSchema);
 
 export interface QueuedThreadCreation {
+  readonly systemPrompt?: SystemPrompt;
   readonly projectId: ProjectIdType;
   readonly projectTitle?: string;
   readonly projectCwd?: string;
@@ -242,7 +245,7 @@ export function resolveThreadOutboxDispatchStep(input: {
   if (maxBytes === undefined) {
     return {
       step: "restore",
-      reason: (m) => m(msg("This server does not support file attachments.")),
+      reason: (m) => m(msg`This server does not support file attachments.`),
     };
   }
   const effectiveMaxBytes = clampFileAttachmentUploadBytes(maxBytes);

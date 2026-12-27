@@ -561,6 +561,7 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
         ...(queuedMessage.creation
           ? {
+              systemPrompt: queuedMessage.creation.systemPrompt ?? null,
               workspaceSelection: {
                 mode: queuedMessage.creation.workspaceMode,
                 branch: queuedMessage.creation.branch,
@@ -619,7 +620,7 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
           setThreadComposerError(
             threadKey,
             errorDisplayMessage(error.cause, m) ??
-              m(msg("The unsent message could not be restored.")),
+              m(msg`The unsent message could not be restored.`),
             queuedMessage.messageId,
           );
           return "retry" as const;
@@ -776,7 +777,7 @@ function reportCommandFailure(
   });
   return {
     action,
-    message: errorDisplayMessage(error, m) ?? m(msg("The message could not be sent.")),
+    message: errorDisplayMessage(error, m) ?? m(msg`The message could not be sent.`),
     blockedByBackgroundWork: isBackgroundWorkRefusal(error),
   };
 }
@@ -990,7 +991,7 @@ export function createThreadOutboxDelivery(): {
       if (!shouldRetryThreadOutboxDelivery(error)) {
         return yield* restoreQueuedMessage(
           queuedMessage,
-          errorDisplayMessage(error, m) ?? m(msg("An attachment could not upload.")),
+          errorDisplayMessage(error, m) ?? m(msg`An attachment could not upload.`),
         );
       }
       return yield* retryDelivery;
@@ -1175,7 +1176,7 @@ export function createThreadOutboxDelivery(): {
       if (!shouldRetryThreadOutboxDelivery(error)) {
         return yield* restoreQueuedMessage(
           queuedMessage,
-          errorDisplayMessage(error, m) ?? m(msg("An attachment could not upload.")),
+          errorDisplayMessage(error, m) ?? m(msg`An attachment could not upload.`),
         );
       }
       return yield* retryDelivery;
@@ -1208,6 +1209,12 @@ export function createThreadOutboxDelivery(): {
       currentConfig.providers,
     );
     if (!hasAccess()) return;
+    if (creation.systemPrompt && currentConfig.environment.capabilities.systemPrompts !== true) {
+      return yield* restoreQueuedMessage(
+        persistedMessage,
+        "Update this environment’s server to use a saved system prompt, or choose T3 default.",
+      );
+    }
     let workspace = creation;
     const launched = launchedCreations.get(persistedMessage.messageId);
     if (launched?.revision === deliveryRevision) {
@@ -1535,7 +1542,7 @@ export function createThreadOutboxDelivery(): {
         if (yield* queuedMessageThreadExists(nextQueuedMessage)) {
           return yield* restoreQueuedMessage(
             nextQueuedMessage,
-            m(msg("Archived threads can't receive messages. Unarchive the thread to send this.")),
+            m(msg`Archived threads can't receive messages. Unarchive the thread to send this.`),
           );
         }
         return yield* removeQueuedMessage(
@@ -1730,15 +1737,15 @@ function loadThreadOutbox(isActive: () => boolean): void {
     const m = await getMessages();
     if (!isActive()) return;
     Dialog.alert(
-      m(msg("Some queued messages could not be loaded")),
+      m(msg`Some queued messages could not be loaded`),
       m(
         msg(
           "Unreadable records and attachment files are still saved. Other messages can still be sent.",
         ),
       ),
       [
-        { text: m(msg("Dismiss")), style: "cancel" },
-        { text: m(msg("Retry")), onPress: () => loadThreadOutbox(isActive) },
+        { text: m(msg`Dismiss`), style: "cancel" },
+        { text: m(msg`Retry`), onPress: () => loadThreadOutbox(isActive) },
       ],
     );
   });

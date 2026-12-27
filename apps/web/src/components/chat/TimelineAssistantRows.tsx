@@ -1,3 +1,5 @@
+import { shouldFocusComposerAfterResponseClick } from "./MessagesTimeline.logic";
+import type { MouseEvent } from "react";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
@@ -47,13 +49,35 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const handleResponseClick = (event: MouseEvent<HTMLElement>) => {
+    const selection = window.getSelection();
+    const selectionInResponse =
+      selection !== null &&
+      !selection.isCollapsed &&
+      (selection.anchorNode !== null || selection.focusNode !== null) &&
+      (selection.anchorNode === null || event.currentTarget.contains(selection.anchorNode)) &&
+      (selection.focusNode === null || event.currentTarget.contains(selection.focusNode));
+    const targetIsInteractive =
+      event.target instanceof Element &&
+      event.target.closest(
+        'a, button, input, textarea, select, [contenteditable="true"], [role="button"]',
+      ) !== null;
+    if (
+      shouldFocusComposerAfterResponseClick({
+        selectionInResponse,
+        targetIsInteractive,
+      })
+    ) {
+      ctx.onResponseClick();
+    }
+  };
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div className="relative min-w-0 px-1 py-0.5" onClick={handleResponseClick}>
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"

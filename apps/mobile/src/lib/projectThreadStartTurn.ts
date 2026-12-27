@@ -1,3 +1,4 @@
+import type { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { CommandId, MessageId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
@@ -16,6 +17,7 @@ import type { MessageResolver } from "../i18n/messages";
 import type { UploadedMobileAttachment } from "./attachmentUpload";
 
 export interface ProjectThreadStartTurnSpec {
+  readonly systemPrompt?: SystemPrompt;
   readonly projectId: ProjectId;
   readonly projectCwd: string;
   readonly threadId: string;
@@ -65,6 +67,7 @@ export function buildProjectThreadStartTurnInput(
     interactionMode: spec.interactionMode,
     bootstrap: {
       createThread: {
+        ...(spec.systemPrompt ? { systemPrompt: spec.systemPrompt } : {}),
         projectId: spec.projectId,
         title,
         modelSelection: spec.modelSelection,
@@ -98,7 +101,7 @@ export function deriveThreadTitleFromPrompt(
   value: string,
   resolve: MessageResolver = mSource,
 ): string {
-  const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg("New thread"));
+  const title = threadTitleTextFromPrompt(value, resolve) || resolve(msg`New thread`);
   if (title.length <= 72) return title;
   const characters = Array.from(title.slice(0, 71));
   const cut = Array.from(title.slice(0, splitsSurrogatePair(title, 69) ? 68 : 69)).length;

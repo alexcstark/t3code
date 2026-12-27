@@ -42,6 +42,7 @@ import {
 } from "./ThreadGitControls";
 
 export function ThreadHeader(props: {
+  readonly onOpenWorkingPlan?: (() => void) | undefined;
   readonly thread?: EnvironmentThreadShell;
   readonly title: string;
   readonly subtitle: string;
@@ -128,6 +129,16 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (props.onOpenWorkingPlan) {
+    const planVisible = props.inspectorMode === "working-plan" && panes.auxiliaryPaneVisible;
+    actions.push({
+      accessibilityLabel: planVisible ? gt`Close working plan` : gt`Open working plan`,
+      icon: "doc.text",
+      selected: planVisible,
+      separateBackground: false,
+      onPress: planVisible ? toggleAuxiliaryPane : props.onOpenWorkingPlan,
+    });
+  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,

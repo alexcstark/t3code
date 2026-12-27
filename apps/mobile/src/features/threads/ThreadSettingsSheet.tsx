@@ -104,6 +104,7 @@ import {
 import { useBarOverlap, useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow } from "./ThreadSettingsRows";
+import { ProviderCapacitySection, useProviderCapacity } from "./ProviderCapacitySection";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
@@ -290,6 +291,7 @@ type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
+  readonly currentThreadId?: ThreadId | null;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
@@ -313,6 +315,7 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
+  readonly currentThreadId?: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -329,6 +332,8 @@ type ThreadSettingsSessionValue = {
   readonly providerExpansionOverrides: ReadonlySet<string>;
   readonly rail: string;
   readonly selectRail: (key: string) => void;
+  /** Provider capacity leads the sheet until a provider filter is chosen. */
+  readonly capacityOpen: boolean;
   readonly searchQuery: string;
   readonly applyOptionChange: (id: string, value: string | boolean) => void;
   readonly isApplied: (option: ModelOption) => boolean;
@@ -413,6 +418,7 @@ function ThreadSettingsSessionProvider(
       modelFavoriteKey(favorite.provider, resolveModelFavoriteSlug(catalogProviders, favorite)),
     ),
   );
+  const [capacityOpen, setCapacityOpen] = useState(true);
   const [railChoice, setRailChoice] = useState<string>();
   const rail =
     railChoice === FAVORITES_SECTION_KEY ||
@@ -579,6 +585,7 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    currentThreadId: props.currentThreadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
@@ -597,7 +604,8 @@ function ThreadSettingsSessionProvider(
     isApplied,
     pressModel,
     rail,
-    selectRail: setRailChoice,
+    capacityOpen,
+    selectRail: (rail: string) => { setCapacityOpen(false); setRailChoice(rail); },
     setSearchQuery,
     toggleProvider,
     toggleFavorite,
@@ -1084,6 +1092,7 @@ function ThreadSettingsMainContent(props: {
   const reduceMotionEnabled = useReduceMotionEnabled();
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
+  const capacity = useProviderCapacity({environmentId:session.environmentId, currentThreadId:session.currentThreadId ?? null, providerGroups:session.providerGroups});
   const [height, setHeight] = useState(0);
   const searching = session.searchQuery.trim().length > 0;
   const pinsOptions =
@@ -1191,6 +1200,7 @@ function ThreadSettingsMainContent(props: {
               contentContainerStyle={{ paddingTop: 6, paddingBottom: pinsOptions ? 20 : 16 }}
               contentInsetAdjustmentBehavior="never"
               data={listItems}
+              ListHeaderComponent={session.capacityOpen && !searching && capacity.length > 0 ? <ProviderCapacitySection capacity={capacity} providerGroups={session.providerGroups} onSelectProvider={session.selectRail} />:null}
               estimatedItemSize={50}
               extraData={animationsReady}
               getItemType={(item) =>
@@ -1324,6 +1334,7 @@ export function ExistingThreadSettingsRouteScreen({
     <ThreadSettingsPickerScreen
       key={draftKey}
       environmentId={selectedThread.environmentId}
+      currentThreadId={route.params.threadId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}

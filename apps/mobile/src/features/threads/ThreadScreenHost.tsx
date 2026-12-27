@@ -8,6 +8,7 @@ import {
 } from "react";
 import { View } from "react-native";
 
+import { WorkingPlanImportContext } from "./WorkingPlanInspector";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { ThreadDetailScreen, type ThreadDetailScreenProps } from "./ThreadDetailScreen";
 
@@ -121,7 +122,7 @@ function ThreadScreenOutlet() {
     <>
       {content.header}
       <ScreenContent surface="canvas">
-        {screenProps === null ? fallback : <ThreadDetailScreen {...screenProps} />}
+        {screenProps === null ? fallback : <WorkingPlanImportContext value={screenProps.workingPlanImport ?? null}><ThreadDetailScreen {...screenProps} /></WorkingPlanImportContext>}
       </ScreenContent>
     </>
   );

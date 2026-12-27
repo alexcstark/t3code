@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./working-plan": "./src/workingPlan.ts",
+    "./state/provider-capacity": "./src/state/providerCapacity.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
     "./access-matrix": "./src/accessMatrix.ts",

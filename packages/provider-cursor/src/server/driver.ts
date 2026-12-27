@@ -324,6 +324,7 @@ export const CursorDriver: ProviderDriver<
         }),
       ),
       Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
     );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);

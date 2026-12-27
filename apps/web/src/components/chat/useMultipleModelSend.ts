@@ -1,3 +1,5 @@
+import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
+import type { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -24,7 +26,6 @@ import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   boundAttachmentIds,
@@ -52,6 +53,7 @@ interface MultipleModelSendInput {
   readonly composerRef: ComposerHandleRef;
   readonly promptRef: { current: string };
   readonly runtimeMode: RuntimeMode;
+  readonly systemPrompt: SystemPrompt | null;
   readonly startFromOrigin: boolean;
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
   readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
@@ -74,6 +76,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
+    systemPrompt,
     startFromOrigin,
     worktreeRepositories,
     resetLocalDispatch,
@@ -94,6 +97,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     branch,
     selections,
     targets,
+    interactionMode,
     sendSnapshot,
     createdAt,
     attachmentsPromise,
@@ -108,6 +112,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly branch: string;
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
+    readonly interactionMode: ProviderInteractionMode;
     readonly sendSnapshot: ComposerSendSnapshot;
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
@@ -132,7 +137,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       const attachments = await attachmentsPromise;
       if (draftChangedDuringPreparation())
         throw new Error(
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
+          m(msg`Draft changed while preparing this message. Review it and send again.`),
         );
       const fileBlockReason = readFileBlockReason();
       if (fileBlockReason !== null) throw new Error(fileBlockReason);
@@ -192,14 +197,15 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   modelSelection: target.selection,
                   titleSeed: title,
                   runtimeMode,
-                  interactionMode: DEFAULT_INTERACTION_MODE,
+                  interactionMode,
                   bootstrap: {
                     createThread: {
                       projectId: project.id,
                       title,
                       modelSelection: target.selection,
                       runtimeMode,
-                      interactionMode: DEFAULT_INTERACTION_MODE,
+                      ...(systemPrompt ? { systemPrompt } : {}),
+                      interactionMode,
                       branch,
                       worktreePath: null,
                       createdAt: createdAt,
@@ -255,7 +261,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     if (sendResult._tag === "Failure") {
       const error = squashAtomCommandFailure(sendResult);
       failedSelections.push(...selections);
-      setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg("Failed to send messages.")));
+      setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg`Failed to send messages.`));
     }
     const restoreFailedDraft = () => {
       appAtomRegistry.set(fanoutSelectionsAtom, failedSelections);
@@ -281,7 +287,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         const recoveryToastId = toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(msg("A background prompt could not be sent")),
+            title: m(msg`A background prompt could not be sent`),
             description: m(
               msg(
                 "Your newer draft is unchanged. Restore the failed prompt when this composer is empty.",
@@ -289,7 +295,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             ),
             timeout: 0,
             actionProps: {
-              children: m(msg("Restore prompt")),
+              children: m(msg`Restore prompt`),
               onClick: () => {
                 if (
                   !draftId ||

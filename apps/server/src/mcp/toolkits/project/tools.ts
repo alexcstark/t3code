@@ -1,3 +1,4 @@
+import { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   GitRefName,
@@ -217,6 +218,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    systemPrompt: Schema.optional(
+      Schema.NullOr(SystemPrompt).annotate({
+        description:
+          "T3 instruction snapshot for the new thread. Omit to inherit the calling thread's prompt; pass null for the T3 default, or a named prompt with content (which may be empty) to override it.",
+      }),
+    ),
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:

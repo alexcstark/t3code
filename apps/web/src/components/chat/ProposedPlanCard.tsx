@@ -1,6 +1,10 @@
+import { CommandId } from "@t3tools/contracts/baseSchemas";
+import { WORKING_PLAN_LIMITS } from "@t3tools/contracts/orchestrationV2";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigate } from "@tanstack/react-router";
 import { memo, useState, useId, type ComponentProps } from "react";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { findRevealRef } from "./markdownFindContext";
@@ -36,9 +40,16 @@ import {
 } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { projectEnvironment } from "~/state/projects";
+import { useThreadRouteRef } from "~/hooks/useThreadRouteTarget";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useEnvironment } from "~/state/environments";
+import { useQuietThreadProjection } from "~/state/entities";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { randomUUID } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { emptyWorkingPlan, workingPlanSaveFailure } from "@t3tools/client-runtime/working-plan";
 
 export const ProposedPlanCard = memo(function ProposedPlanCard({
   planMarkdown,
@@ -82,8 +93,8 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
       target: "plan",
-      unavailableMessage: msg("Clipboard API is unavailable while copying plan."),
-      failureMessage: msg("Failed to copy plan to the clipboard."),
+      unavailableMessage: msg`Clipboard API is unavailable while copying plan.`,
+      failureMessage: msg`Failed to copy plan to the clipboard.`,
     },
     onError: (error) => {
       toastManager.add(
@@ -203,6 +214,13 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             <EllipsisIcon aria-hidden="true" className="size-4" />
           </MenuTrigger>
           <MenuPopup align="end">
+            {threadRef && (
+              <UseAsWorkingPlanMenuItem
+                threadRef={threadRef}
+                title={title}
+                markdown={planMarkdown}
+              />
+            )}
             <MenuItem onClick={handleCopyPlan}>
               {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
             </MenuItem>
@@ -370,5 +388,73 @@ function SavePlanToWorkspaceForm({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+function UseAsWorkingPlanMenuItem(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly markdown: string;
+}) {
+  const gt = useGT();
+  const { threadRef } = props;
+  const routeThread = useThreadRouteRef();
+  const navigate = useNavigate();
+  const environmentId = threadRef.environmentId;
+  const environment = useEnvironment(environmentId);
+  const supported = environment?.serverConfig?.environment.capabilities.workingPlan === true;
+  const projection = useQuietThreadProjection(supported ? threadRef : null)?.projection;
+  const canEdit = useAtomValue(
+    orchestrationEnvironment.v2.workingPlanCommand.permissionAtom(environmentId),
+  );
+  const save = useAtomCommand(orchestrationEnvironment.v2.workingPlanCommand, {
+    reportFailure: false,
+  });
+  if (!supported || (!canEdit && !projection?.workingPlan)) return null;
+  const existing = projection?.workingPlan !== undefined;
+  const open = async () => {
+    if (!existing) {
+      const result = await save({
+        environmentId,
+        input: {
+          threadId: threadRef.threadId,
+          type: "working-plan.save",
+          commandId: CommandId.make(randomUUID()),
+          expectedRevision: 0,
+          content: {
+            ...emptyWorkingPlan,
+            goal: props.title.slice(0, WORKING_PLAN_LIMITS.goal),
+            notes: props.markdown,
+          },
+        },
+      });
+      if (result._tag !== "Success") {
+        const error = squashAtomCommandFailure(result);
+        if (workingPlanSaveFailure(error) !== "conflict") {
+          toastManager.add(stackedThreadToast({ type: "error", title: gt`Could not save plan` }));
+          return;
+        }
+      }
+    }
+    const panels = useRightPanelStore.getState();
+    panels.open(threadRef, "working-plan");
+    panels.revealNewWorkingPlan(threadRef);
+    if (
+      routeThread?.environmentId !== environmentId ||
+      routeThread.threadId !== threadRef.threadId
+    ) {
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: threadRef.threadId },
+      });
+    }
+  };
+  return (
+    <MenuItem
+      disabled={!existing && props.markdown.length > WORKING_PLAN_LIMITS.notes}
+      onClick={() => void open()}
+    >
+      {existing ? gt`Open working plan` : gt`Use as working plan`}
+    </MenuItem>
   );
 }

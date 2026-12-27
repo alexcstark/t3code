@@ -64,3 +64,22 @@ export function buildCodexAdditionalContext(
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }
+
+function splitCodexSystemPrompt(prompt: string): ReadonlyArray<string> {
+  const sections: string[] = [];
+  const encoder = new TextEncoder();
+  let section = "";
+  let sectionBytes = 0;
+  for (const character of prompt) {
+    const characterBytes = encoder.encode(character).byteLength;
+    if (sectionBytes + characterBytes > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+      sections.push(section);
+      section = "";
+      sectionBytes = 0;
+    }
+    section += character;
+    sectionBytes += characterBytes;
+  }
+  sections.push(section);
+  return sections;
+}

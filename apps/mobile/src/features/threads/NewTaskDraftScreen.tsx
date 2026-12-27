@@ -22,6 +22,7 @@ import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts/providerPo
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { ThreadSystemPromptPicker } from "./ThreadSystemPromptPicker";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -1093,6 +1094,15 @@ export function NewTaskDraftScreen(props: {
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
+      {selectedEnvironmentServerConfig?.environment.capabilities.systemPrompts === true ||
+      flow.systemPrompt ? (
+        <ThreadSystemPromptPicker
+          selected={flow.systemPrompt}
+          prompts={flow.systemPrompts}
+          disabled={isComposerInteractionLocked}
+          onChange={flow.setSystemPrompt}
+        />
+      ) : null}
     </View>
   );
 

@@ -1,3 +1,4 @@
+import type { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { ActiveNewTaskContext, ActiveNewTaskEnvironmentContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -175,6 +176,9 @@ type NewTaskFlowContextValue = {
   readonly branchesLoading: boolean;
   readonly availableBranches: ReadonlyArray<VcsRef>;
   readonly currentCheckoutBranchName: string | null;
+  readonly systemPrompt: SystemPrompt | null;
+  readonly systemPrompts: ReadonlyArray<SystemPrompt>;
+  readonly setSystemPrompt: (prompt: SystemPrompt | null) => void;
   readonly runtimeMode: RuntimeMode;
   readonly expandedProvider: string | null;
   readonly environments: ReadonlyArray<{
@@ -708,11 +712,11 @@ export function NewTaskFlowProvider(
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        messages(msg("Could not switch machine")),
+        messages(msg`Could not switch machine`),
         errorDisplayMessage(error, messages) ??
           (triage?._tag === "Failure"
-            ? messages(msg("The server could not prepare triage."))
-            : messages(msg("The folder for threads without a project could not be created."))),
+            ? messages(msg`The server could not prepare triage.`)
+            : messages(msg`The folder for threads without a project could not be created.`)),
       );
     }
     return false;
@@ -803,6 +807,13 @@ export function NewTaskFlowProvider(
     refreshBranches();
   };
 
+  const systemPrompt = selectedProjectDraft.systemPrompt ?? null;
+  const systemPrompts = selectedEnvironmentServerConfig?.settings.systemPrompts ?? [];
+  const setSystemPrompt = (prompt: SystemPrompt | null) => {
+    if (selectedProjectDraftKey)
+      updateComposerDraftSettings(selectedProjectDraftKey, { systemPrompt: prompt });
+  };
+
   const setRuntimeMode = (value: RuntimeMode) => {
     if (selectedProjectDraftKey) {
       updateComposerDraftSettings(selectedProjectDraftKey, { runtimeMode: value });
@@ -868,6 +879,7 @@ export function NewTaskFlowProvider(
       ),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       creation: {
+        ...(draft.systemPrompt ? { systemPrompt: draft.systemPrompt } : {}),
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,
@@ -1008,6 +1020,9 @@ export function NewTaskFlowProvider(
     branchesLoading,
     availableBranches,
     currentCheckoutBranchName,
+    systemPrompt,
+    systemPrompts,
+    setSystemPrompt,
     runtimeMode,
     expandedProvider,
     environments,

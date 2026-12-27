@@ -8,6 +8,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
   const applyPromptReplacement = vi.fn(() => true);
   const submitComposer = vi.fn();
   const input: Parameters<typeof composerCommandKeyHandler>[0] = {
+    toggleInteractionMode: null,
     keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
     getShortcutContext: () => ({
       terminalFocus: false,

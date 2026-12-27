@@ -131,7 +131,7 @@ function workEntryIsActiveTurnActivity(entry: WorkLogEntry): boolean {
 // Undefined leaves the label to the row, which knows the workspace root to shorten paths with.
 function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): string | undefined {
   if (entry.itemType === "reasoning") {
-    return entry.detail?.trim().replace(/\s+/g, " ") || resolve(msg("Thought"));
+    return entry.detail?.trim().replace(/\s+/g, " ") || resolve(msg`Thought`);
   }
   const toolPresentation = resolveWorkEntryToolPresentation(entry, "completed", resolve);
   if (toolPresentation) return toolPresentation.displayName;
@@ -141,7 +141,7 @@ function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): str
       ? dynamicToolTitle(item.toolName, item.input, item.title, resolve)
       : null;
   if (title) return title;
-  if (entry.itemType === "web_search") return entry.toolTitle ?? resolve(msg("Web search"));
+  if (entry.itemType === "web_search") return entry.toolTitle ?? resolve(msg`Web search`);
   return undefined;
 }
 
@@ -236,7 +236,7 @@ export function workEntryDisplayLabel(
         );
   }
   if (action === "read" && !entry.viewedImagePath) {
-    return resolve(msg("Read file"));
+    return resolve(msg`Read file`);
   }
   const heading = normalizeCompactToolLabel(entry.toolTitle || entry.label);
   return `${heading.charAt(0).toUpperCase()}${heading.slice(1)}`;
@@ -282,7 +282,7 @@ export function liveWorkEntryLabel(
   if (entry.itemType === "reasoning") {
     return (
       entry.detail?.trim().replace(/\s+/g, " ") ||
-      (status === "inProgress" ? resolve(msg("Thinking")) : resolve(msg("Thought")))
+      (status === "inProgress" ? resolve(msg`Thinking`) : resolve(msg`Thought`))
     );
   }
   const toolPresentation = resolveWorkEntryToolPresentation(
@@ -394,6 +394,34 @@ export function resolveTimelineIsAtEnd(state: TimelineEndState | undefined): boo
   return contentLength - scroll - scrollLength <= TIMELINE_FOLLOW_REARM_THRESHOLD_PX;
 }
 
+export interface TimelineFollowEdge {
+  readonly scroll: number;
+  readonly contentLength: number;
+}
+
+/**
+ * The reader moved up away from the live edge. Content growing under a pinned
+ * viewport also leaves `isAtEnd` false for a frame, without `scroll` decreasing
+ * or the gap past the end growing, and must not break follow.
+ */
+export function timelineScrollLeftTheEnd(
+  previous: TimelineFollowEdge | null,
+  scroll: number | undefined,
+  contentLength: number | undefined,
+): boolean {
+  if (previous === null || scroll === undefined || contentLength === undefined) return false;
+  const movedUp = previous.scroll - scroll > 1;
+  const previousGap = previous.contentLength - previous.scroll;
+  const nextGap = contentLength - scroll;
+  return movedUp && nextGap > previousGap + 1;
+}
+
+export function shouldFocusComposerAfterResponseClick(input: {
+  readonly selectionInResponse: boolean;
+  readonly targetIsInteractive: boolean;
+}): boolean {
+  return !input.selectionInResponse && !input.targetIsInteractive;
+}
 export function resolveTimelineMinimapHeightStyle(itemCount: number): string {
   const naturalHeight = Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
   return `min(${naturalHeight}px, ${TIMELINE_MINIMAP_MAX_HEIGHT_CSS})`;
@@ -1618,10 +1646,10 @@ function deriveTurnFolds(input: {
     const label = isStoppedTurn
       ? duration
         ? resolve(msg`You stopped after ${{ duration }}`)
-        : resolve(msg("You stopped this response"))
+        : resolve(msg`You stopped this response`)
       : duration
         ? resolve(msg`Worked for ${{ duration }}`)
-        : resolve(msg("Worked"));
+        : resolve(msg`Worked`);
 
     // The top row keeps the whole turn's time, steers included. Work after a
     // steer folds under its own row below that steer, keyed apart from the run
@@ -1662,7 +1690,7 @@ function deriveTurnFolds(input: {
             ? resolve(
                 msg`Continued for ${{ duration: formatWholeSecondsDuration(segmentMs, resolve) }}`,
               )
-            : resolve(msg("Continued")),
+            : resolve(msg`Continued`),
       });
     }
   }
@@ -2536,7 +2564,7 @@ export function deriveMessagesTimelineRows(
             ),
         runId: supersededFold.runId,
         attemptId: supersededFold.attemptId,
-        label: resolve(msg("Superseded attempt")),
+        label: resolve(msg`Superseded attempt`),
         expanded,
       });
     }
@@ -2893,8 +2921,8 @@ export function deriveMessagesTimelineRows(
           label: pending
             ? reason
               ? resolve(IDLE_COMPACTING_LABELS[reason])
-              : resolve(msg("Compacting context"))
-            : resolve(msg("Context compaction")),
+              : resolve(msg`Compacting context`)
+            : resolve(msg`Context compaction`),
           tokenCounts: null,
           active: pending,
         });

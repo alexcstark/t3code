@@ -1,3 +1,4 @@
+import { ThreadSystemPromptPicker } from "./chat/ThreadSystemPromptPicker";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -158,6 +159,7 @@ import {
   hasPendingMergeBack,
   threadCanSteer,
   threadSupportsProviderHandoff,
+  workingPlanSteeringRunId,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import { HandoffRow, PendingMergeBackRow } from "./chat/V2LifecycleRow";
@@ -226,6 +228,7 @@ import {
 } from "../session-logic";
 import { type LegendListRef } from "@legendapp/list/react";
 import { useThreadChatGitStatus, useWorkspaceVisit } from "../hooks/useWorkspaceRevision";
+import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../proposedPlan";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
@@ -881,6 +884,9 @@ export default function ChatView(props: ChatViewProps) {
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
+  );
+  const composerInteractionMode = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.interactionMode,
   );
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
@@ -1544,6 +1550,18 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  const supportsWorkingPlan = serverConfig?.environment.capabilities.workingPlan === true;
+  const savedWorkingPlan = serverProjection?.workingPlan ?? null;
+  const openWorkingPlan = useStableCallback(() => {
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "working-plan");
+  });
+  const hasSavedWorkingPlan = savedWorkingPlan !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the persisted panel once when the server first supplies a thread's working plan
+  useEffect(() => {
+    if (activeThreadRef && supportsWorkingPlan && hasSavedWorkingPlan && !embedded) {
+      useRightPanelStore.getState().revealNewWorkingPlan(activeThreadRef);
+    }
+  }, [activeThreadRef, supportsWorkingPlan, hasSavedWorkingPlan, embedded]);
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -1609,7 +1627,7 @@ export default function ChatView(props: ChatViewProps) {
   // rule out a started thread: one whose machine is offline never loads its
   // messages, so it would otherwise be offered a machine picker that does nothing.
   const canChangeEnvironment =
-    hasMultipleEnvironments && !machineLocked && draftId !== null && !draftThread?.promotedTo;
+    hasMultipleEnvironments && !machineLocked && draftId !== null && !draftThread?.promotedTo && savedWorkingPlan === null;
 
   const loadBalancingSettings = useClientSettings((settings) => ({
     loadBalancingEnabled: settings.loadBalancingEnabled,
@@ -1629,6 +1647,7 @@ export default function ChatView(props: ChatViewProps) {
   const automaticEnvironment = Boolean(
     clientSettingsHydrated &&
     canAutoBalanceDraft &&
+    savedWorkingPlan === null &&
     draftThread?.environmentSelection !== "manual" &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
@@ -1680,6 +1699,8 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const interactionMode =
+    composerInteractionMode ?? activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE;
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
@@ -2297,7 +2318,7 @@ export default function ChatView(props: ChatViewProps) {
         threadId: activeThreadId,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode: activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
       },
     });
@@ -2738,7 +2759,9 @@ export default function ChatView(props: ChatViewProps) {
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
       ? (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
-        activeProjectSettings.settings.newWorktreesStartFromOrigin)
+        (draftThread
+          ? (draftThread.startFromOrigin ?? false)
+          : activeProjectSettings.settings.newWorktreesStartFromOrigin))
       : false;
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
@@ -2777,9 +2800,10 @@ export default function ChatView(props: ChatViewProps) {
   // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
   const worktreeRepositories = resolveWorktreeRepositorySelection({
     choices: worktreeRepositoryChoices.choices,
-    chosen: isLocalDraftThread
-      ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
-      : undefined,
+    chosen:
+      draftThread && (isLocalDraftThread || canOverrideServerThreadEnvMode)
+        ? (draftThread.worktreeRepositories ?? rememberedWorktreeRepositories)
+        : undefined,
   }).strategyRepositories;
   const localCheckoutBranchMismatch = isServerThread
     ? resolveLocalCheckoutBranchMismatch({
@@ -3517,10 +3541,14 @@ export default function ChatView(props: ChatViewProps) {
     serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
-    readSettings: () => ({
-      runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-    }),
+    readSettings: () => {
+      const context = composerRef.current?.getSendContext();
+      return {
+        runtimeMode,
+        interactionMode: context?.interactionMode ?? interactionMode,
+        modelSelection: context?.selectedModelSelection,
+      };
+    },
     onError: (message) => {
       if (activeThread) setThreadError(activeThread.id, message);
     },
@@ -3608,6 +3636,30 @@ export default function ChatView(props: ChatViewProps) {
     else if (consumeCommand()) await onForkFromRunStable(target);
   });
   const onForkLatest = forkTarget ? forkLatest : undefined;
+  const proposal =
+    interactionMode === "plan" && latestRunSettled && activeLatestRun?.status === "completed"
+      ? serverTimelineEntries.findLast(
+          (entry) =>
+            entry.kind === "proposed-plan" && entry.proposedPlan.runId === activeLatestRun.runId,
+        )
+      : undefined;
+  const planToImplement =
+    proposal?.kind === "proposed-plan" &&
+    proposal.proposedPlan.status === "active" &&
+    proposal.proposedPlan.planMarkdown.trim() !== "" &&
+    !freshSessionPending &&
+    !isWorking
+      ? proposal.proposedPlan
+      : null;
+  const implementPlan = useStableCallback(() => {
+    if (!planToImplement) return;
+    void sendStandaloneCommand(
+      PLAN_IMPLEMENTATION_PROMPT_PREFIX + planToImplement.planMarkdown.trim(),
+      gt`Could not start implementation`,
+      planToImplement.id,
+    );
+  });
+
   const onCompactContext = () => {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
@@ -3616,6 +3668,7 @@ export default function ChatView(props: ChatViewProps) {
   const {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
+    handleInteractionModeChange,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
@@ -4060,7 +4113,7 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadId) {
       setThreadError(
         activeThreadId,
-        messages(msg("The pasted image has not finished copying. Paste again in a moment.")),
+        messages(msg`The pasted image has not finished copying. Paste again in a moment.`),
       );
     }
   };
@@ -4123,6 +4176,35 @@ export default function ChatView(props: ChatViewProps) {
             : undefined,
       }}
       issuesSupported={serverConfig?.environment.capabilities.issues === true}
+      workingPlan={
+        supportsWorkingPlan
+          ? {
+              plan: savedWorkingPlan,
+              delivery: serverProjection?.workingPlanDelivery ?? null,
+              targetRunId: canSteer ? workingPlanSteeringRunId(serverProjection) : null,
+              canEdit: canOperateThread,
+              ready: isLocalDraftThread || serverProjection !== null,
+              draftThread: isLocalDraftThread
+                ? {
+                    threadId: activeThread.id,
+                    projectId: activeThread.projectId,
+                    title: activeThread.title,
+                    modelSelection: composerSelectedModelSelection ?? activeThread.modelSelection,
+                    runtimeMode,
+                    interactionMode:
+                      activeProviderStatus?.showInteractionModeToggle === false
+                        ? DEFAULT_INTERACTION_MODE
+                        : interactionMode,
+                    branch: activeThread.branch,
+                    worktreePath: activeThread.worktreePath,
+                    ...(draftThread?.systemPrompt
+                      ? { systemPrompt: draftThread.systemPrompt }
+                      : {}),
+                  }
+                : undefined,
+            }
+          : undefined
+      }
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
@@ -4143,7 +4225,7 @@ export default function ChatView(props: ChatViewProps) {
     threadPanelPresentation,
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
-    rightPanelAvailable: activeProject !== null,
+    rightPanelAvailable: activeProject !== null || supportsWorkingPlan,
     rightPanelOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
@@ -4535,6 +4617,29 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {(isLocalDraftThread &&
+                              (serverConfig?.environment.capabilities.systemPrompts === true ||
+                                draftThread?.systemPrompt)) ||
+                            serverProjection?.thread.systemPrompt ? (
+                              <ThreadSystemPromptPicker
+                                environmentId={environmentId}
+                                prompts={settings.systemPrompts}
+                                selected={
+                                  draftThread?.systemPrompt ??
+                                  serverProjection?.thread.systemPrompt ??
+                                  null
+                                }
+                                disabled={!canOperateThread || isSendBusy}
+                                {...(isLocalDraftThread
+                                  ? {
+                                      onChange: (systemPrompt) =>
+                                        setDraftThreadContext(composerDraftTarget, {
+                                          systemPrompt,
+                                        }),
+                                    }
+                                  : {})}
+                              />
+                            ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 onPromptEdit={prepareWorktreeOnEdit}
@@ -4628,6 +4733,9 @@ export default function ChatView(props: ChatViewProps) {
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
                                 respondingRequestIds={respondingRequestIds}
+                                interactionMode={interactionMode}
+                                onInteractionModeChange={handleInteractionModeChange}
+                                onImplementPlan={planToImplement ? implementPlan : null}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
                                 lockedProvider={modelPickerLockedProvider}
@@ -4992,6 +5100,7 @@ export default function ChatView(props: ChatViewProps) {
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
+          onAddWorkingPlan={supportsWorkingPlan ? openWorkingPlan : undefined}
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}

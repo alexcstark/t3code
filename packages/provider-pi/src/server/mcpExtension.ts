@@ -859,7 +859,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       ? piMcpConfig.ORCHESTRATION_INSTRUCTIONS
       : piMcpConfig.DELEGATE_ONLY_INSTRUCTIONS;
     const instructions =
-      orchestration +
+      (process.env[piMcpConfig.SYSTEM_PROMPT_ENV] ?? orchestration) +
       "\n\n" +
       piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS +
       (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1" ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS : "");

@@ -121,14 +121,14 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      carryComposerContent?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
+    const projectDefaultEnvironmentIds = getClientSettings().projectDefaultEnvironmentIds ?? {};
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
     const environmentServerConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
-    const targetServerSettings =
-      environmentServerConfigs.get(projectRef.environmentId)?.settings ?? DEFAULT_SERVER_SETTINGS;
     const {
       getComposerDraft,
       getDraftSessionByLogicalProjectKey,
@@ -177,11 +177,60 @@ export function createNewThreadHandler(router: AnyRouter) {
       carrySourceShell?.interactionMode ??
       carrySourceDraft?.interactionMode ??
       null;
-    const project = projects.find(
+    // Content only moves when the caller opted in and the user is looking
+    // at a draft. The content check happens at move time, not here: the
+    // paths below await, and text typed during those awaits must still
+    // come along.
+    const carryContentSourceDraftId =
+      options?.carryComposerContent === true && currentRouteTarget?.kind === "draft"
+        ? currentRouteTarget.draftId
+        : null;
+    const carryComposerContentTo = (destinationDraftId: DraftId) => {
+      if (
+        carryContentSourceDraftId &&
+        carryContentSourceDraftId !== destinationDraftId &&
+        // Never clobber a destination the user already invested in — the
+        // move overwrites the destination prompt, so a concurrent repo
+        // change that carried content first must win.
+        !composerDraftHasUserContent(getComposerDraft(destinationDraftId)) &&
+        composerDraftHasUserContent(getComposerDraft(carryContentSourceDraftId))
+      ) {
+        useComposerDraftStore
+          .getState()
+          .moveComposerContent(carryContentSourceDraftId, destinationDraftId);
+      }
+    };
+    const requestedProject = projects.find(
       (candidate) =>
         candidate.id === projectRef.projectId &&
         candidate.environmentId === projectRef.environmentId,
     );
+    const requestedLogicalProjectKey = requestedProject
+      ? deriveLogicalProjectKeyFromSettings(requestedProject, projectGroupingSettings)
+      : scopedProjectKey(projectRef);
+    const hasExplicitProjectLocation =
+      options?.branch !== undefined ||
+      options?.worktreePath !== undefined ||
+      options?.envMode !== undefined ||
+      options?.startFromOrigin !== undefined;
+    const preferredEnvironmentId = hasExplicitProjectLocation
+      ? null
+      : (projectDefaultEnvironmentIds[requestedLogicalProjectKey] ?? null);
+    const project =
+      (preferredEnvironmentId === null
+        ? requestedProject
+        : (projects.find(
+            (candidate) =>
+              candidate.environmentId === preferredEnvironmentId &&
+              deriveLogicalProjectKeyFromSettings(candidate, projectGroupingSettings) ===
+                requestedLogicalProjectKey,
+          ) ?? requestedProject)) ?? null;
+    const resolvedProjectRef = project
+      ? scopeProjectRef(project.environmentId, project.id)
+      : projectRef;
+    const targetServerSettings =
+      environmentServerConfigs.get(resolvedProjectRef.environmentId)?.settings ??
+      DEFAULT_SERVER_SETTINGS;
     const projectSettings = resolveProjectSettings(
       targetServerSettings,
       project?.id ?? null,
@@ -194,14 +243,14 @@ export function createNewThreadHandler(router: AnyRouter) {
         (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
           ? null
           : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+              environmentServerConfigs.get(resolvedProjectRef.environmentId)?.providers ?? [],
               targetServerSettings,
-              projectRef.projectId,
+              resolvedProjectRef.projectId,
             )),
       fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
-      providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+      providers: environmentServerConfigs.get(resolvedProjectRef.environmentId)?.providers ?? [],
       settings: targetServerSettings,
-      projectId: projectRef.projectId,
+      projectId: resolvedProjectRef.projectId,
       now: Date.now(),
     });
     const projectDefaultModelSelection = fallbackResolution.fallback
@@ -225,15 +274,16 @@ export function createNewThreadHandler(router: AnyRouter) {
           projectFile,
         ),
         workspaceRoot: project?.workspaceRoot ?? null,
-        newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
+        newProjectsRoot: environmentServerConfigs.get(resolvedProjectRef.environmentId)
+          ?.newProjectsRoot,
         projectHasThreads:
           readThreadShells().some(
             (thread) =>
-              thread.environmentId === projectRef.environmentId &&
-              thread.projectId === projectRef.projectId,
+              thread.environmentId === resolvedProjectRef.environmentId &&
+              thread.projectId === resolvedProjectRef.projectId,
           ) ||
           readUnloadedThreadCount(
-            [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
+            [{ environmentId: resolvedProjectRef.environmentId, id: resolvedProjectRef.projectId }],
             [],
           ) > 0,
       });
@@ -247,7 +297,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     const resolveDefaultEnvMode = () => {
       // Environment queries wait for a connection, so an offline machine's file is never read.
       const consultProjectFile =
-        project !== undefined &&
+        project !== null &&
         projectSettings.settings.defaultThreadEnvMode === null &&
         appAtomRegistry
           .get(environmentSummaries.connectedEnvironmentIdsAtom)
@@ -352,7 +402,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         // Remapping physical projects clears workspace context; preserve the branch and worktree.
         setLogicalProjectDraftThreadId(
           logicalProjectKey,
-          projectRef,
+          resolvedProjectRef,
           emptyStoredDraftThread.draftId,
           {
             threadId: emptyStoredDraftThread.threadId,
@@ -364,6 +414,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(group ? { group } : {}),
           },
         );
+        carryComposerContentTo(emptyStoredDraftThread.draftId);
         const opened = {
           draftId: emptyStoredDraftThread.draftId,
           threadId: emptyStoredDraftThread.threadId,
@@ -403,14 +454,18 @@ export function createNewThreadHandler(router: AnyRouter) {
       ) {
         setDraftThreadContext(currentRouteTarget.draftId, pickExplicitWorkspaceOptions(options));
       }
-      setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, currentRouteTarget.draftId, {
-        threadId: latestActiveDraftThread.threadId,
-        createdAt: latestActiveDraftThread.createdAt,
-        runtimeMode: latestActiveDraftThread.runtimeMode,
-        interactionMode: latestActiveDraftThread.interactionMode,
-        ...environmentOverride,
-        ...pickExplicitWorkspaceOptions(options),
-      });
+      setLogicalProjectDraftThreadId(
+        logicalProjectKey,
+        resolvedProjectRef,
+        currentRouteTarget.draftId,
+        {
+          threadId: latestActiveDraftThread.threadId,
+          createdAt: latestActiveDraftThread.createdAt,
+          runtimeMode: latestActiveDraftThread.runtimeMode,
+          interactionMode: latestActiveDraftThread.interactionMode,
+          ...pickExplicitWorkspaceOptions(options),
+        },
+      );
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,
@@ -424,7 +479,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     return (async () => {
       const defaultEnvMode = options?.envMode === undefined ? resolveDefaultEnvMode() : null;
       const initialEnvMode = options?.envMode ?? defaultEnvMode?.envMode ?? "local";
-      setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId, {
+      setLogicalProjectDraftThreadId(logicalProjectKey, resolvedProjectRef, draftId, {
         threadId,
         createdAt,
         branch: options?.branch ?? null,
@@ -444,6 +499,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
+      carryComposerContentTo(draftId);
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
       await router.navigate({

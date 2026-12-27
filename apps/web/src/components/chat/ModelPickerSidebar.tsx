@@ -140,7 +140,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
 });
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
-  selectedInstanceId: ProviderInstanceId | "favorites";
+  selectedInstanceId: ProviderInstanceId | "favorites" | "capacity";
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
@@ -183,7 +183,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     <Toolbar.Root
       className="flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30"
       data-model-picker-sidebar="true"
-      aria-label={m(msg("Providers"))}
+      aria-label={m(msg`Providers`)}
       orientation="vertical"
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -213,7 +213,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                         className={RAIL_BUTTON_CLASS_NAME}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
-                        aria-label={m(msg("Favorites"))}
+                        aria-label={m(msg`Favorites`)}
                         aria-pressed={props.selectedInstanceId === "favorites"}
                       >
                         <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
@@ -263,7 +263,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   )}
                   onClick={props.onAddProvider}
                   type="button"
-                  aria-label={m(msg("Add provider"))}
+                  aria-label={m(msg`Add provider`)}
                 >
                   <PlusIcon className="size-5 shrink-0" aria-hidden />
                 </Toolbar.Button>

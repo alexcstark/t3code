@@ -276,6 +276,9 @@ function ProjectDetail({
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
+  const projectDefaultEnvironmentIds = useClientSettings(
+    (clientSettings) => clientSettings.projectDefaultEnvironmentIds,
+  );
   const removeProjectMembers = useRemoveProjectMembers();
   const projectNameEditedRef = useRef(false);
 
@@ -316,6 +319,29 @@ function ProjectDetail({
     if (!projectGroupTitleNeedsUpdate(group.memberProjects, title, wasEdited)) return;
     await updateAllMembers({ title }, gt`Failed to rename project`);
   };
+
+  const storedDefaultEnvironmentId = projectDefaultEnvironmentIds[group.projectKey] ?? null;
+  const defaultEnvironmentId = group.memberProjects.some(
+    (member) => member.environmentId === storedDefaultEnvironmentId,
+  )
+    ? storedDefaultEnvironmentId
+    : null;
+  const setDefaultEnvironmentId = (environmentId: string | null) => {
+    const next = { ...projectDefaultEnvironmentIds };
+    if (environmentId === null) {
+      delete next[group.projectKey];
+    } else {
+      next[group.projectKey] = environmentId as (typeof next)[string];
+    }
+    void persistClientSettingsUpdate((current) => ({...current,projectDefaultEnvironmentIds:next})).catch((error) => {
+      toastManager.add({type:"error", title:gt`Could not save the project location`, description:String(error)});
+    });
+  };
+  const environmentLabel = (environmentId: string) =>
+    environments.find((environment) => environment.environmentId === environmentId)?.label ??
+    group.memberProjects.find((member) => member.environmentId === environmentId)
+      ?.environmentLabel ??
+    environmentId;
 
   const [faviconPickerOpen, setFaviconPickerOpen] = useComposerMenuState(!canEditGroup);
   const [iconPickerOpen, setIconPickerOpen] = useComposerMenuState(!canEditGroup);
@@ -618,6 +644,46 @@ function ProjectDetail({
               />
             </>
           ) : null}
+          <SettingsRow
+            title={gt`Location`}
+            description={gt`Where new threads in this project run when it has checkouts on multiple connected environments.`}
+            resetAction={
+              storedDefaultEnvironmentId !== null ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset project default location`}
+                  onClick={() => setDefaultEnvironmentId(null)}
+                />
+              ) : null
+            }
+            control={
+              <Select
+                value={defaultEnvironmentId ?? "inherit"}
+                onValueChange={(value) => {
+                  setDefaultEnvironmentId(value === "inherit" ? null : String(value));
+                }}
+              >
+                <SelectTrigger aria-label={gt`New-thread location`}>
+                  <SelectValue>
+                    {defaultEnvironmentId === null
+                      ? group.memberProjects.length > 1
+                        ? gt`Default (current checkout)`
+                        : environmentLabel(group.memberProjects[0]!.environmentId)
+                      : environmentLabel(defaultEnvironmentId)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="inherit">
+                    <T>Default (current checkout)</T>
+                  </SelectItem>
+                  {group.memberProjects.map((member) => (
+                    <SelectItem key={member.environmentId} value={member.environmentId}>
+                      {environmentLabel(member.environmentId)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />

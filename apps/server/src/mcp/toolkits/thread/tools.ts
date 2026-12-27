@@ -1,3 +1,4 @@
+import { WorkingPlan, WorkingPlanContent } from "@t3tools/contracts/orchestrationV2";
 import {
   ScheduledTaskId,
   TrimmedNonEmptyString,
@@ -277,6 +278,21 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
+const WorkingPlanTool = Tool.make("t3_working_plan", {
+  ...commandTool,
+  description:
+    "Read or update the current T3 thread’s shared Working Plan. Read before editing, then save the revised content with its revision as expectedRevision (0 to create). Keep human edits. Update the current step and resume summary as work progresses. If the revision changed, read again and reapply only your changes.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["read", "save"]),
+    expectedRevision: Schema.optional(NonNegativeInt),
+    content: Schema.optional(WorkingPlanContent),
+  }),
+  success: Schema.Union([
+    Schema.Struct({ workingPlan: Schema.NullOr(WorkingPlan) }),
+    OrchestrationV2DispatchCommandResult,
+  ]),
+}).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const SubmitOutputTool = Tool.make("t3_submit_output", {
   ...commandTool,
   description:
@@ -300,4 +316,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  WorkingPlanTool,
 );

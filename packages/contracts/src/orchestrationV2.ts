@@ -68,6 +68,7 @@ import {
 } from "./checkpointDiff.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ThreadIssueKey, ThreadIssueLink, ThreadIssueLinkSource } from "./issue.ts";
+import { SystemPrompt } from "./systemPrompts.ts";
 import {
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
@@ -619,6 +620,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  systemPrompt: Schema.optional(SystemPrompt),
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(NonBlankString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -2594,6 +2596,57 @@ export const OrchestrationV2ProjectedTurnItem = Schema.Struct({
 });
 export type OrchestrationV2ProjectedTurnItem = typeof OrchestrationV2ProjectedTurnItem.Type;
 
+export const WORKING_PLAN_LIMITS = {
+  goal: 1000,
+  summary: 2000,
+  notes: 16000,
+  steps: 40,
+  stepId: 64,
+  stepText: 400,
+} as const;
+
+export const WorkingPlanStep = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(WORKING_PLAN_LIMITS.stepId)),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(WORKING_PLAN_LIMITS.stepText)),
+  status: Schema.Literals(["pending", "in_progress", "completed"]),
+});
+export type WorkingPlanStep = typeof WorkingPlanStep.Type;
+
+export const WorkingPlanContent = Schema.Struct({
+  goal: Schema.String.check(Schema.isMaxLength(WORKING_PLAN_LIMITS.goal)),
+  summary: Schema.String.check(Schema.isMaxLength(WORKING_PLAN_LIMITS.summary)),
+  notes: Schema.String.check(Schema.isMaxLength(WORKING_PLAN_LIMITS.notes)),
+  steps: Schema.Array(WorkingPlanStep).check(Schema.isMaxLength(WORKING_PLAN_LIMITS.steps)),
+}).check(
+  Schema.makeFilter(
+    (plan) =>
+      new Set(plan.steps.map((step) => step.id)).size === plan.steps.length ||
+      "Each working plan step must have a unique id.",
+  ),
+  Schema.makeFilter(
+    (plan) =>
+      plan.steps.filter((step) => step.status === "in_progress").length <= 1 ||
+      "Only one working plan step can be in progress.",
+  ),
+);
+export type WorkingPlanContent = typeof WorkingPlanContent.Type;
+
+export const WorkingPlan = Schema.Struct({
+  revision: NonNegativeInt,
+  content: WorkingPlanContent,
+});
+export type WorkingPlan = typeof WorkingPlan.Type;
+
+export const WorkingPlanDelivery = Schema.Struct({
+  revision: NonNegativeInt,
+  targetRunId: RunId,
+  status: Schema.Literals(["sending", "sent", "next_turn"]),
+});
+export type WorkingPlanDelivery = typeof WorkingPlanDelivery.Type;
+
+const WorkingPlanUpdated = Schema.Struct({ workingPlan: WorkingPlan });
+const WorkingPlanDeliveryUpdated = Schema.Struct({ workingPlanDelivery: WorkingPlanDelivery });
+
 const OrchestrationV2EventBase = Schema.Struct({
   id: EventId,
   threadId: ThreadId,
@@ -2736,6 +2789,16 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("working-plan.updated"),
+    payload: WorkingPlanUpdated,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("working-plan.delivery-updated"),
+    payload: WorkingPlanDeliveryUpdated,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("checkpoint-scope.created"),
     payload: OrchestrationV2CheckpointScope,
   }),
@@ -2769,6 +2832,8 @@ export type OrchestrationV2DomainEvent = typeof OrchestrationV2DomainEvent.Type;
 
 export const OrchestrationV2ThreadProjection = Schema.Struct({
   thread: OrchestrationV2AppThread,
+  workingPlan: Schema.optionalKey(WorkingPlan),
+  workingPlanDelivery: Schema.optionalKey(WorkingPlanDelivery),
   runs: Schema.Array(OrchestrationV2Run),
   attempts: Schema.Array(OrchestrationV2RunAttempt),
   nodes: Schema.Array(OrchestrationV2ExecutionNode),
@@ -3648,6 +3713,16 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("working-plan.updated"),
+    payload: WorkingPlanUpdated,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("working-plan.delivery-updated"),
+    payload: WorkingPlanDeliveryUpdated,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("checkpoint-scope.created"),
     payload: OrchestrationV2CheckpointScopeJson,
   }),
@@ -3679,6 +3754,24 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+export const OrchestrationV2WorkingPlanCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("working-plan.save"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    expectedRevision: NonNegativeInt,
+    content: WorkingPlanContent,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("working-plan.deliver"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    revision: NonNegativeInt,
+    targetRunId: RunId,
+  }),
+]);
+export type OrchestrationV2WorkingPlanCommand = typeof OrchestrationV2WorkingPlanCommand.Type;
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -3703,6 +3796,7 @@ export const OrchestrationV2Command = Schema.Union([
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
+    systemPrompt: Schema.optional(SystemPrompt),
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
@@ -3882,6 +3976,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
   }),
+  ...OrchestrationV2WorkingPlanCommand.members,
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
     commandId: CommandId,
@@ -3896,6 +3991,7 @@ export const OrchestrationV2Command = Schema.Union([
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, resumeRunId: RunId })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
+    systemPrompt: Schema.optional(Schema.NullOr(SystemPrompt)),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -4263,6 +4359,15 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("working-plan.delivery.finish"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    delivery: WorkingPlanDelivery.mapFields((fields) => ({
+      ...fields,
+      status: Schema.Literals(["sent", "next_turn"]),
+    })),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),
@@ -4586,6 +4691,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  workingPlanCommand: "orchestration.workingPlanCommand",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
@@ -4684,6 +4790,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  systemPrompt: Schema.optional(SystemPrompt),
   workspaceStrategy: Schema.Union([
     ...ExistingWorkspaceLaunchStrategies,
     WorktreeLaunchStrategy.mapFields((fields) => ({
@@ -5428,6 +5535,10 @@ export const OrchestrationV2RpcSchemas = {
   },
   dispatchCommand: {
     input: OrchestrationV2Command,
+    output: OrchestrationV2DispatchCommandResult,
+  },
+  workingPlanCommand: {
+    input: OrchestrationV2WorkingPlanCommand,
     output: OrchestrationV2DispatchCommandResult,
   },
   getTurnDiff: {

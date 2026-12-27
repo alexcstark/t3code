@@ -41,6 +41,7 @@ const continueListForEnter = (value: string, start: number, end: number) =>
  * Returns the editor's key handler; it reads the inputs captured by the render that built it.
  */
 export function composerCommandKeyHandler(input: {
+  readonly toggleInteractionMode: (() => void) | null;
   readonly keybindings: ChatComposerProps["keybindings"];
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
   readonly sendShortcut: ChatComposerProps["settings"]["sendShortcut"];
@@ -257,7 +258,18 @@ export function composerCommandKeyHandler(input: {
       return false;
     }
     if (key === "Tab" && event.shiftKey && submissionIntent === null) {
-      return applyListEdit(event, listOutdentForTab);
+      if (
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.isComposing ||
+        event.keyCode === 229
+      )
+        return false;
+      if (applyListEdit(event, listOutdentForTab)) return true;
+      if (!input.toggleInteractionMode) return false;
+      if (!event.repeat) input.toggleInteractionMode();
+      return true;
     }
     // Only menu-navigation keys need the pre-edit trigger; ordinary typing updates suggestions post-edit.
     const trigger =

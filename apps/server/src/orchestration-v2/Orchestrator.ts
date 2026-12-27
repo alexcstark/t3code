@@ -352,6 +352,9 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
   "OrchestratorDispatchError",
   {
     commandId: CommandId,
+    code: Schema.optionalKey(
+      Schema.Literals(["working_plan_conflict", "working_plan_delivery_pending"]),
+    ),
     commandType: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },
@@ -713,6 +716,9 @@ export interface OrchestratorV2Shape {
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  readonly getWorkingPlan: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2ThreadProjection["workingPlan"], OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorV2Error>;
@@ -921,6 +927,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tool-overrides.set":
     case "thread.visit":
     case "thread.mark-unread":
+    case "working-plan.save":
+    case "working-plan.deliver":
+    case "working-plan.delivery.finish":
     case "thread.metadata.update":
     case "thread.pull-request.link":
     case "thread.pull-request.unlink":
@@ -5286,6 +5295,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
       interactionMode: command.interactionMode,
+      ...(command.systemPrompt === undefined ? {} : { systemPrompt: command.systemPrompt }),
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
@@ -5649,6 +5659,140 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return decided.success;
   });
 
+  const dispatchWorkingPlan = Effect.fn("Orchestrator.dispatchWorkingPlan")(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      {
+        readonly type:
+          | "working-plan.save"
+          | "working-plan.deliver"
+          | "working-plan.delivery.finish";
+      }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { threadId } = command;
+    const thread = yield* projectionStore.getThread(threadId).pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null) {
+      if (command.type === "working-plan.delivery.finish") return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread was deleted.",
+      });
+    }
+
+    const { workingPlan, workingPlanDelivery } = yield* projectionStore
+      .getWorkingPlan(threadId)
+      .pipe(mapDispatchError(command));
+    const occurredAt = yield* DateTime.now;
+    const emitEvent = emit(events, command);
+    if (command.type === "working-plan.save") {
+      const revision = workingPlan?.revision ?? 0;
+      if (command.expectedRevision !== revision) {
+        return yield* new OrchestratorDispatchError({
+          code: "working_plan_conflict",
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The working plan changed. Review the latest version and try again.",
+        });
+      }
+      yield* emitEvent({
+        type: "working-plan.updated",
+        threadId,
+        occurredAt,
+        payload: { workingPlan: { revision: revision + 1, content: command.content } },
+      });
+      return;
+    }
+
+    if (command.type === "working-plan.delivery.finish") {
+      if (
+        workingPlanDelivery?.status !== "sending" ||
+        workingPlanDelivery.targetRunId !== command.delivery.targetRunId ||
+        workingPlanDelivery.revision !== command.delivery.revision
+      )
+        return;
+      yield* emitEvent({
+        type: "working-plan.delivery-updated",
+        threadId,
+        occurredAt,
+        payload: { workingPlanDelivery: command.delivery },
+      });
+      return;
+    }
+
+    const deliveryForRun =
+      workingPlanDelivery?.targetRunId === command.targetRunId ? workingPlanDelivery : undefined;
+    if (deliveryForRun?.revision === command.revision && deliveryForRun.status !== "next_turn") {
+      return;
+    }
+    if (workingPlan === undefined || command.revision !== workingPlan.revision) {
+      return yield* new OrchestratorDispatchError({
+        code: "working_plan_conflict",
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The working plan changed. Review the latest version and try again.",
+      });
+    }
+    if (deliveryForRun?.status === "sending") {
+      return yield* new OrchestratorDispatchError({
+        code: "working_plan_delivery_pending",
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A working plan update is still being sent. Try again when it finishes.",
+      });
+    }
+
+    const { run, providerThread, providerTurn } = yield* projectionStore
+      .getRunningTurnContext(threadId)
+      .pipe(mapDispatchError(command));
+    const providerSessionId = providerThread?.providerSessionId;
+    const session =
+      run?.id === command.targetRunId &&
+      run.freshContext !== true &&
+      providerSessionId != null &&
+      providerTurn !== undefined
+        ? yield* providerSessions.get(providerSessionId).pipe(mapDispatchError(command))
+        : Option.none();
+    const canSteer =
+      Option.isSome(session) &&
+      session.value.providerSession.capabilities.turns.supportsActiveSteering &&
+      providerSessionId != null &&
+      providerTurn !== undefined &&
+      providerThread !== undefined;
+    yield* emitEvent({
+      type: "working-plan.delivery-updated",
+      threadId,
+      occurredAt,
+      payload: {
+        workingPlanDelivery: {
+          revision: workingPlan.revision,
+          targetRunId: command.targetRunId,
+          status: canSteer ? "sending" : "next_turn",
+        },
+      },
+    });
+    if (canSteer) {
+      yield* Ref.update(effects, (pending) => [
+        ...pending,
+        {
+          id: `effect:${command.commandId}:provider-turn.working-plan:${providerTurn.id}`,
+          commandId: command.commandId,
+          threadId,
+          request: {
+            type: "provider-turn.working-plan",
+            providerSessionId,
+            providerThreadId: providerThread.id,
+            providerTurnId: providerTurn.id,
+            runId: command.targetRunId,
+            plan: workingPlan,
+          },
+        } satisfies PendingOrchestrationEffectV2,
+      ]);
+    }
+  });
   const ensureProviderCanChange = Effect.fn("Orchestrator.ensureProviderCanChange")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     thread: OrchestrationV2AppThread,
@@ -5873,7 +6017,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
-    if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
+    if (command.type === "thread.metadata.update" && (command.expectedEmpty === true || command.systemPrompt !== undefined)) {
       const runCount = yield* projectionStore
         .getRunCount(command.threadId)
         .pipe(mapDispatchError(command));
@@ -6682,6 +6826,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.systemPrompt === undefined
+              ? {}
+              : { systemPrompt: command.systemPrompt ?? undefined }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -19799,6 +19946,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         break;
       }
+      case "working-plan.save":
+      case "working-plan.deliver":
+      case "working-plan.delivery.finish":
+        yield* dispatchWorkingPlan(command, events, effects);
+        break;
       case "thread.visit":
         yield* dispatchThreadVisit(command, events);
         break;
@@ -19978,7 +20130,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
           );
         });
-        // Checked under the thread lock: a message sent since the client looked keeps the thread.
+        // Recheck under the thread lock so work saved after the client looked keeps the thread.
         if (command.onlyIfUnused === true) {
           const [runs, messages] = yield* Effect.all([
             projectionStore.getRunCount(command.threadId),
@@ -19988,7 +20140,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
             ),
           );
-          if (runs > 0 || messages > 0) {
+          if (runs > 0 || messages > 0 || (yield* projectionStore.getWorkingPlan(command.threadId).pipe(mapDispatchError(command))).workingPlan !== undefined) {
             return { events: [], effects: [] };
           }
         }
@@ -20589,6 +20741,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
           // A stale visit changes no read state.
+          command.type === "working-plan.deliver" ||
+          command.type === "working-plan.delivery.finish" ||
           command.type === "thread.visit" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
@@ -20613,12 +20767,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes or an open question the user can change; a recorded rejection
-          // would block the retry.
+          // These refusals depend on live state; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            (cause._tag === "OrchestratorDispatchError" && cause.code !== undefined)
           ) {
             return yield* cause;
           }
@@ -22223,6 +22377,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .pipe(Effect.mapError(shellProjectionError));
       },
     ),
+    getWorkingPlan: Effect.fn("Orchestrator.getWorkingPlan")(function (threadId) {
+      return projectionStore.getWorkingPlan(threadId).pipe(
+        Effect.map(({ workingPlan }) => workingPlan),
+        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+      );
+    }),
     getThreadProjection: Effect.fn("OrchestratorV2.getThreadProjection")(function (threadId) {
       return projectionStore
         .getThreadProjection(threadId)

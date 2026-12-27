@@ -1,3 +1,4 @@
+import { WorkingPlan } from "@t3tools/contracts/orchestrationV2";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -81,6 +82,14 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     messageId: MessageId,
     modelSelection: Schema.optional(ModelSelection),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("provider-turn.working-plan"),
+    providerSessionId: ProviderSessionId,
+    providerThreadId: ProviderThreadId,
+    providerTurnId: ProviderTurnId,
+    runId: RunId,
+    plan: WorkingPlan,
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.restart"),
@@ -171,6 +180,7 @@ export const PROCESS_BOUND_EFFECT_TYPES = [
   "provider-turn.start",
   "provider-turn.interrupt",
   "provider-turn.steer",
+  "provider-turn.working-plan",
   "provider-turn.restart",
   "runtime-request.respond",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
@@ -181,6 +191,7 @@ export type EffectLane = (typeof EFFECT_LANES)[number];
 // Each lane has its own worker pool, so a wedged provider turn cannot starve a Stop or a cleanup.
 const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLane> = {
   "provider-turn.interrupt": "control",
+  "provider-turn.working-plan": "control",
   "runtime-request.respond": "control",
   "provider-session.detach": "control",
   "provider-session.apply-model-selection": "control",

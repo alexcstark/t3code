@@ -4137,6 +4137,9 @@ const make = Effect.gen(function* () {
                   modelSelection,
                   runtimeMode,
                   interactionMode,
+                  ...(parent.thread.systemPrompt === undefined
+                    ? {}
+                    : { systemPrompt: parent.thread.systemPrompt }),
                   branch: parent.thread.branch,
                   worktreePath: parent.thread.worktreePath,
                   ...(parent.thread.toolOverrides === undefined

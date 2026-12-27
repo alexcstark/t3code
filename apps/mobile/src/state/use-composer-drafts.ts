@@ -1,3 +1,4 @@
+import { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
@@ -538,6 +539,7 @@ export interface ComposerDraft {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
+  readonly systemPrompt?: SystemPrompt | null;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
@@ -583,6 +585,7 @@ export interface ComposerDraftWorkspaceSelection {
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
   | "modelSelection"
+  | "systemPrompt"
   | "runtimeMode"
   | "interactionMode"
   | "freshContext"
@@ -619,6 +622,7 @@ const ComposerDraftSchema = Schema.Struct({
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
+  systemPrompt: Schema.optional(Schema.NullOr(SystemPrompt)),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -845,6 +849,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
+    draft.systemPrompt == null &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
@@ -962,6 +967,7 @@ export function decodePersistedComposerState(value: unknown): {
               draft.modelSelection &&
               draft.text.length === 0 &&
               draft.attachments.length === 0 &&
+              draft.systemPrompt == null &&
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
               draft.workspaceSelection === undefined
@@ -1418,7 +1424,7 @@ export async function archiveCloudComposerDrafts(
 ): Promise<void> {
   await waitForComposerDraftsLoaded();
   if (!(await threadOutboxManager.load()))
-    throw new Error((await getMessages())(msg("Could not preserve queued messages.")));
+    throw new Error((await getMessages())(msg`Could not preserve queued messages.`));
   await flushThreadOutbox();
   const cloud = appAtomRegistry.get(composerCloudDraftsAtom);
   const owner = accountId ?? cloud.accountId;
@@ -1528,6 +1534,9 @@ export async function removeDeliveredCloudQueuedMessage(
         !sameDraftAttachmentIds(editor.attachments, message.attachments) ||
         (editor.modelSelection !== undefined &&
           JSON.stringify(editor.modelSelection) !== JSON.stringify(message.modelSelection)) ||
+        (editor.systemPrompt !== undefined &&
+          JSON.stringify(editor.systemPrompt ?? null) !==
+            JSON.stringify(message.creation?.systemPrompt ?? null)) ||
         (editor.runtimeMode !== undefined && editor.runtimeMode !== message.runtimeMode) ||
         (editor.interactionMode !== undefined &&
           editor.interactionMode !== message.interactionMode) ||
@@ -1570,7 +1579,7 @@ export async function restoreCloudComposerDrafts(accountId: string): Promise<voi
   const saved = cloud.signedOut[accountId];
   if (saved) {
     if (!(await threadOutboxManager.load()))
-      throw new Error((await getMessages())(msg("Could not restore queued messages.")));
+      throw new Error((await getMessages())(msg`Could not restore queued messages.`));
     for (const message of saved.queuedMessages) {
       const alreadyQueued = Object.values(
         appAtomRegistry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
@@ -2201,6 +2210,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.context === b.context &&
     a.importedShareIds === b.importedShareIds &&
     a.modelSelection === b.modelSelection &&
+    a.systemPrompt === b.systemPrompt &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
@@ -2231,6 +2241,7 @@ export function undoComposerDraftMergeState(
   const undoSetting = <
     K extends
       | "modelSelection"
+      | "systemPrompt"
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
@@ -2252,6 +2263,7 @@ export function undoComposerDraftMergeState(
       (attachment) => !insertedAttachmentIds.has(attachment.id),
     ),
     modelSelection: undoSetting("modelSelection"),
+    systemPrompt: undoSetting("systemPrompt"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),

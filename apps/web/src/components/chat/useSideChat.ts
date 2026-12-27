@@ -1,3 +1,4 @@
+import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -56,6 +57,7 @@ export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly readSettings: () => {
     readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
     readonly modelSelection: ModelSelection | undefined;
   };
   readonly onError: (message: string) => void;
@@ -68,6 +70,9 @@ export function useSideChat(input: {
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
+    reportFailure: false,
+  });
+  const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -88,7 +93,7 @@ export function useSideChat(input: {
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const { runtimeMode, interactionMode, modelSelection } = input.readSettings();
     const readShell = (targetThreadId: ThreadId) =>
       readThreadShell(scopeThreadRef(threadRef.environmentId, targetThreadId));
     const turnKey = message === undefined ? undefined : sideChatTurnKey(message);
@@ -142,18 +147,18 @@ export function useSideChat(input: {
     });
     if (fork._tag === "Failure") {
       if (!isAtomCommandOutcomeUnknown(fork)) unconfirmedForks.clear(threadRef, commandId);
-      reportFailure(fork, m(msg("Could not start a side chat.")));
+      reportFailure(fork, m(msg`Could not start a side chat.`));
       return false;
     }
     if (!(await waitForThreadShell(targetRef))) {
       if (reused !== null) unconfirmedForks.clear(threadRef, commandId);
-      input.onError(m(msg("The side chat was created, but it did not reach this client.")));
+      input.onError(m(msg`The side chat was created, but it did not reach this client.`));
       return false;
     }
     unconfirmedForks.clear(threadRef, commandId);
     const sideChat = readShell(targetThreadId);
     if (sideChat === null || sideChat.archivedAt !== null) {
-      input.onError(m(msg("The side chat is no longer available.")));
+      input.onError(m(msg`The side chat is no longer available.`));
       return false;
     }
     // A reused fork-only side chat not yet loaded at the retry may turn out to have its own run.
@@ -174,7 +179,18 @@ export function useSideChat(input: {
         input: { threadId: targetThreadId, runtimeMode, createdAt: new Date().toISOString() },
       });
       if (mode._tag === "Failure") {
-        reportFailure(mode, m(msg("Could not set the side chat's permission mode.")));
+        reportFailure(mode, m(msg`Could not set the side chat's permission mode.`));
+        discard();
+        return false;
+      }
+    }
+    if (interactionMode !== sideChat.interactionMode) {
+      const mode = await setThreadInteractionMode({
+        environmentId: threadRef.environmentId,
+        input: { threadId: targetThreadId, interactionMode, createdAt: new Date().toISOString() },
+      });
+      if (mode._tag === "Failure") {
+        reportFailure(mode, m(msg`Could not start a side chat.`));
         discard();
         return false;
       }
@@ -195,7 +211,7 @@ export function useSideChat(input: {
           ...(modelSelection === undefined ? {} : { modelSelection }),
           titleSeed,
           runtimeMode,
-          interactionMode: "default",
+          interactionMode,
           createdAt: new Date().toISOString(),
           resendAfterSocketLoss: false,
         },
@@ -205,7 +221,7 @@ export function useSideChat(input: {
           unconfirmedForks.clear(threadRef, turnId, turnKey);
           discard();
         }
-        reportFailure(turn, m(msg("Could not send the side chat message.")));
+        reportFailure(turn, m(msg`Could not send the side chat message.`));
         return false;
       }
       unconfirmedForks.clear(threadRef, turnId, turnKey);

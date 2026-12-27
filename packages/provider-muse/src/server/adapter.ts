@@ -2199,6 +2199,9 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                       }) +
                       (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : ""),
                   },
+                  ...(turnInput.runtimePolicy.systemPrompt
+                    ? [{ type: "text", text: turnInput.runtimePolicy.systemPrompt }]
+                    : []),
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",

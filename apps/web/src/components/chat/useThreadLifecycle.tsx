@@ -1,3 +1,4 @@
+import type { PlanId } from "@t3tools/contracts/baseSchemas";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import {
@@ -289,8 +290,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: messages(msg("Failed to un-settle thread")),
-          description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+          title: messages(msg`Failed to un-settle thread`),
+          description: thrownErrorMessage(error, messages) ?? messages(msg`An error occurred.`),
         }),
       );
     }
@@ -332,8 +333,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: messages(msg("Failed to wake thread")),
-          description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+          title: messages(msg`Failed to wake thread`),
+          description: thrownErrorMessage(error, messages) ?? messages(msg`An error occurred.`),
         }),
       );
     }
@@ -406,7 +407,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: messages(msg("Failed to switch checkout")),
+            title: messages(msg`Failed to switch checkout`),
             description: actionErrorMessage(squashAtomCommandFailure(checkoutResult), messages),
           }),
         );
@@ -430,7 +431,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: messages(msg("Checkout switched, but the thread could not be updated")),
+              title: messages(msg`Checkout switched, but the thread could not be updated`),
               description: actionErrorMessage(squashAtomCommandFailure(updateResult), messages),
             }),
           );
@@ -494,7 +495,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           activeThread.id,
-          thrownErrorMessage(error, messages) ?? messages(msg("Failed to stop background work.")),
+          thrownErrorMessage(error, messages) ?? messages(msg`Failed to stop background work.`),
         );
       }
     }
@@ -566,7 +567,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (missing) {
       toastManager.add({
         type: "info",
-        title: messages(msg("This thread is no longer available")),
+        title: messages(msg`This thread is no longer available`),
       });
       return;
     }
@@ -605,10 +606,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     messages,
   );
 
-  const sendStandaloneCommand = async (text: string, failureMessage: string) => {
-    if (!activeThread || !clientSettingsHydrated || sendInFlightRef.current) return;
+  const sendStandaloneCommand = async (text: string, failureMessage: string, planId?: PlanId) => {
+    if (!canOperateThread || !activeThread || !clientSettingsHydrated || sendInFlightRef.current)
+      return;
     const context = composerRef.current?.getSendContext();
     if (!context?.providerAvailable) return;
+    if (
+      planId !== undefined &&
+      (context.interactionMode !== "plan" || !composerRef.current?.validateProviderInput(text))
+    )
+      return;
+    const interactionMode = planId === undefined ? context.interactionMode : "default";
 
     const threadId = activeThread.id;
     const messageId = newMessageId();
@@ -635,7 +643,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       createdAt,
       ...(localCheckoutBranchMismatch ? { branch: localCheckoutBranchMismatch.currentBranch } : {}),
       runtimeMode,
-      interactionMode: DEFAULT_INTERACTION_MODE,
+      interactionMode,
     });
     const result =
       settingsResult._tag === "Failure"
@@ -647,7 +655,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
               runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
+              interactionMode,
+              ...(planId === undefined ? {} : { sourceProposedPlan: { threadId, planId } }),
               createdAt,
             },
           });
@@ -662,6 +671,9 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         setThreadError(threadId, thrownErrorMessage(error, messages) ?? failureMessage);
       }
     } else {
+      if (planId !== undefined) {
+        useComposerDraftStore.getState().setInteractionMode(composerDraftTarget, "default");
+      }
       clearUsageLimitsFor(routeThreadKey);
     }
     sendInFlightRef.current = false;
@@ -753,7 +765,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         stackedThreadToast({
           type: "error",
           title,
-          description: thrownErrorMessage(error, messages) ?? messages(msg("An error occurred.")),
+          description: thrownErrorMessage(error, messages) ?? messages(msg`An error occurred.`),
         }),
       );
     };
@@ -802,7 +814,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       }
       if (settleAndAdvance(activeThreadRef)) return;
       void settleThread(activeThreadRef).then(
-        toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+        toastThreadActionFailure(messages(msg`Failed to settle thread`)),
       );
     },
     "thread.pin": ({ event }) => {
@@ -822,8 +834,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ).then(
         toastThreadActionFailure(
           activeThreadPinned
-            ? messages(msg("Failed to unpin thread"))
-            : messages(msg("Failed to pin thread")),
+            ? messages(msg`Failed to unpin thread`)
+            : messages(msg`Failed to pin thread`),
         ),
       );
     },

@@ -707,14 +707,14 @@ export function replaceCustomThemeCollection(
   themes: ReadonlyArray<ThemeDefinition>,
   options?: { expectedCollection?: ReadonlyArray<ThemeDefinition> },
 ): ReadonlyArray<ThemeDefinition> {
-  if (themes.length === 0) throw translatableError(msg("A theme collection cannot be empty."));
+  if (themes.length === 0) throw translatableError(msg`A theme collection cannot be empty.`);
 
   const validated = themes.map((theme) => parseStoredTheme(theme));
   if (
     validated.some((theme) => theme === null || theme.collection?.id !== collectionId) ||
     new Set(validated.map((theme) => theme?.id)).size !== validated.length
   ) {
-    throw translatableError(msg("That theme collection is invalid."));
+    throw translatableError(msg`That theme collection is invalid.`);
   }
   const replacement = validated as ThemeDefinition[];
   const library = readWritableCustomThemeLibrary();
@@ -725,7 +725,7 @@ export function replaceCustomThemeCollection(
     JSON.stringify(currentCollection) !== JSON.stringify(options.expectedCollection)
   ) {
     throw translatableError(
-      msg("Your installed themes changed while this package was downloading. Try again."),
+      msg`Your installed themes changed while this package was downloading. Try again.`,
     );
   }
   const occupiedIds = new Set(BUILT_IN_THEME_DEFINITIONS.map((theme) => theme.id));

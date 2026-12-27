@@ -218,6 +218,9 @@ export const layerFromProjectStore: Layer.Layer<
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           ...(Object.keys(environment).length === 0 ? {} : { environment }),
+          ...(input.thread.systemPrompt === undefined
+            ? {}
+            : { systemPrompt: input.thread.systemPrompt.content }),
         });
       }),
     });

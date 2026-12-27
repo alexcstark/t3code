@@ -1,3 +1,4 @@
+import { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -136,6 +137,7 @@ import { UnifiedSettings } from "@t3tools/contracts/settings";
 const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
+const isSystemPrompt = Schema.is(SystemPrompt);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
@@ -496,6 +498,7 @@ const PersistedDraftThreadState = Schema.Struct({
   loadBalancedEnvironmentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdAt: Schema.String,
   runtimeMode: RuntimeMode,
+  systemPrompt: Schema.optionalKey(Schema.NullOr(SystemPrompt)),
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
@@ -602,6 +605,7 @@ export interface DraftSessionState {
   loadBalancedEnvironmentId?: EnvironmentId | null;
   createdAt: string;
   runtimeMode: RuntimeMode;
+  systemPrompt?: SystemPrompt | null;
   interactionMode: ProviderInteractionMode;
   branch: string | null;
   worktreePath: string | null;
@@ -622,6 +626,8 @@ export interface DraftSessionState {
    */
   group?: ThreadGroup;
   promotedTo?: ScopedThreadRef | null;
+  /** Retained during the send after the composer clears; not persisted. */
+  submittedPrompt?: string;
 }
 
 export type DraftThreadState = DraftSessionState;
@@ -695,6 +701,7 @@ interface ComposerDraftStoreState {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
+      systemPrompt?: SystemPrompt | null;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       environmentSelection?: "auto" | "manual";
@@ -715,6 +722,7 @@ interface ComposerDraftStoreState {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
+      systemPrompt?: SystemPrompt | null;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       environmentSelection?: "auto" | "manual";
@@ -732,6 +740,7 @@ interface ComposerDraftStoreState {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
+      systemPrompt?: SystemPrompt | null;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
       environmentSelection?: "auto" | "manual";
@@ -1858,6 +1867,7 @@ function createDraftThreadState(
     envMode?: DraftThreadEnvMode;
     startFromOrigin?: boolean;
     workspaceExplicit?: boolean;
+    systemPrompt?: SystemPrompt | null;
     runtimeMode?: RuntimeMode;
     interactionMode?: ProviderInteractionMode;
     environmentSelection?: "auto" | "manual";
@@ -1910,6 +1920,10 @@ function createDraftThreadState(
           }
         : {}),
     createdAt: options?.createdAt ?? existingThread?.createdAt ?? new Date().toISOString(),
+    systemPrompt:
+      options?.systemPrompt === undefined
+        ? (existingThread?.systemPrompt ?? null)
+        : options.systemPrompt,
     runtimeMode: options?.runtimeMode ?? existingThread?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
@@ -1980,6 +1994,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.environmentSelection === right.environmentSelection &&
     left.loadBalancedEnvironmentId === right.loadBalancedEnvironmentId &&
     left.createdAt === right.createdAt &&
+    Equal.equals(left.systemPrompt ?? null, right.systemPrompt ?? null) &&
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.branch === right.branch &&
@@ -2153,6 +2168,9 @@ function normalizePersistedDraftThreads(
           typeof createdAt === "string" && createdAt.length > 0
             ? createdAt
             : new Date().toISOString(),
+        ...(isSystemPrompt(candidateDraftThread.systemPrompt)
+          ? { systemPrompt: candidateDraftThread.systemPrompt }
+          : {}),
         runtimeMode: isRuntimeMode(candidateDraftThread.runtimeMode)
           ? candidateDraftThread.runtimeMode
           : DEFAULT_RUNTIME_MODE,
@@ -2701,7 +2719,11 @@ export function partializeComposerDraftStoreState(
     if (!keptSessionKeys.has(threadKey)) {
       continue;
     }
-    const { worktreeRepositories, ...persistedDraftThread } = draftThread;
+    const {
+      worktreeRepositories,
+      submittedPrompt: _submittedPrompt,
+      ...persistedDraftThread
+    } = draftThread;
     persistedDraftThreadsByThreadKey[threadKey] = {
       ...persistedDraftThread,
       // The turn is dispatched only after its uploads finish, so a reload restores an unsent draft.
@@ -3014,6 +3036,9 @@ function toHydratedDraftThreadState(
         ),
       ),
     createdAt: persistedDraftThread.createdAt,
+    ...(persistedDraftThread.systemPrompt
+      ? { systemPrompt: persistedDraftThread.systemPrompt }
+      : {}),
     runtimeMode: persistedDraftThread.runtimeMode,
     interactionMode: persistedDraftThread.interactionMode,
     branch: persistedDraftThread.branch,
@@ -3327,6 +3352,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 options.createdAt === undefined
                   ? existing.createdAt
                   : options.createdAt || existing.createdAt,
+              systemPrompt:
+                options.systemPrompt === undefined
+                  ? (existing.systemPrompt ?? null)
+                  : options.systemPrompt,
               runtimeMode: options.runtimeMode ?? existing.runtimeMode,
               interactionMode: options.interactionMode ?? existing.interactionMode,
               branch: nextBranch,
@@ -3341,6 +3370,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
+              ...(existing.submittedPrompt !== undefined
+                ? { submittedPrompt: existing.submittedPrompt }
+                : {}),
             };
             const isUnchanged =
               nextDraftThread.environmentId === existing.environmentId &&
@@ -3349,6 +3381,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.environmentSelection === existing.environmentSelection &&
               nextDraftThread.loadBalancedEnvironmentId === existing.loadBalancedEnvironmentId &&
               nextDraftThread.createdAt === existing.createdAt &&
+              Equal.equals(nextDraftThread.systemPrompt ?? null, existing.systemPrompt ?? null) &&
               nextDraftThread.runtimeMode === existing.runtimeMode &&
               nextDraftThread.interactionMode === existing.interactionMode &&
               nextDraftThread.branch === existing.branch &&
@@ -3452,6 +3485,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 [threadKey]: {
                   ...existing,
                   promotedTo: nextPromotedTo,
+                  submittedPrompt: state.draftsByThreadKey[threadKey]?.prompt ?? "",
                 },
               },
             };
@@ -5314,6 +5348,7 @@ export function restoreFailedDraftThread(
         threadId,
         ...(threadId !== draftThread.threadId ? { createdAt: new Date().toISOString() } : {}),
         promotedTo: null,
+        submittedPrompt: "",
       },
     },
   }));
