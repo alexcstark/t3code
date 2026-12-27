@@ -254,7 +254,8 @@ export function isAutoSettlementCandidate(
   ) {
     return false;
   }
-  if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
+  if (thread.botSummary || thread.pinnedAt != null || thread.autoSettleDisabledAt != null)
+    return false;
   if (thread.pendingRuntimeRequest !== null) return false;
   // Blocked tool calls wait until the user has seen them. A delegated thread's outcome goes to
   // its parent instead.

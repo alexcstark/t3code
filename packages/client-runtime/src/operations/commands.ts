@@ -153,6 +153,10 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly botUpdate?: Extract<
+    OrchestrationV2Command,
+    { type: "thread.metadata.update" }
+  >["botUpdate"];
   readonly systemPrompt?: SystemPrompt | null;
   readonly limitRecovery?:
     | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate
@@ -813,6 +817,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     let result = null;
     if (
       input.title !== undefined ||
+      input.botUpdate !== undefined ||
       input.branch !== undefined ||
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
@@ -822,6 +827,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.botUpdate === undefined ? {} : { botUpdate: input.botUpdate }),
         ...(input.systemPrompt === undefined ? {} : { systemPrompt: input.systemPrompt }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,

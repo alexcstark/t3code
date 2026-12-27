@@ -14,6 +14,8 @@ import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import type { ThreadOutline } from "@t3tools/client-runtime/state/models";
+import { BotDetails } from "../bots/BotDetails";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -62,6 +64,7 @@ interface ThreadDetailsPanelProps extends Pick<
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  botProjection?: ThreadOutline | undefined;
   projectId: ProjectId;
   worktreePath: string | null;
   isServerThread: boolean;
@@ -324,7 +327,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:
-            density === "full" && !props.draftId && visible.automations ? (
+            density === "full" && !props.draftId && visible.automations && !props.botProjection ? (
               <ThreadAutomationsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}
@@ -360,6 +363,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
+            {props.botProjection?.thread.bot ? (
+              <BotDetails
+                key={props.threadId}
+                environmentId={props.environmentId}
+                thread={props.botProjection.thread}
+                bot={props.botProjection.thread.bot}
+                subagents={props.botProjection.subagents}
+              />
+            ) : null}
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 

@@ -76,6 +76,7 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { WorkingPlan, WorkingPlanContent } from "@t3tools/contracts/orchestrationV2";
 import { formatWorkingPlan } from "../../apps/server/src/orchestration-v2/workingPlanContext.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -429,7 +430,7 @@ export const McpToolUseCase = Schema.Struct({
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
-    workingPlan: Schema.optional(Contracts.WorkingPlan),
+    workingPlan: Schema.optional(WorkingPlan),
     context: Schema.optional(Schema.String),
     precedingScheduledResponse: Schema.optional(Schema.String),
     remoteQuestion: Schema.optional(
@@ -1139,7 +1140,7 @@ type Sample = {
   /** T3's t3_background_wait, once `withBackgroundWait` builds it for `world.backgroundTasks`. */
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
-  workingPlan: Contracts.WorkingPlan | undefined;
+  workingPlan: WorkingPlan | undefined;
   readonly mockCalls: Map<string, number>;
   /** `world.pendingQuestions` request ids the agent answered. */
   readonly answered: Set<string>;
@@ -1471,10 +1472,13 @@ export const buildMessages = (sample: Sample) => {
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const scheduled = testCase.setup.precedingScheduledResponse;
-  const prompt = withInlineContext(
+  const threadPrompt = withInlineContext(
     sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
     userText,
   );
+  const prompt = sample.workingPlan
+    ? withInlineContext(formatWorkingPlan(sample.workingPlan), threadPrompt)
+    : threadPrompt;
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
@@ -2095,7 +2099,7 @@ export const t3Default = (
 };
 
 /** The machine the fake threads live on. */
-const decodeWorkingPlanContent = Schema.decodeUnknownOption(Contracts.WorkingPlanContent);
+const decodeWorkingPlanContent = Schema.decodeUnknownOption(WorkingPlanContent);
 const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 
 // The note T3 adds when a secret card ends unsaved, on refs that have one (looked up by name so

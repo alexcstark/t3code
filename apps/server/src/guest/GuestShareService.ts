@@ -235,6 +235,18 @@ interface SentReply {
   sources?: ReadonlyArray<string>;
 }
 
+const guestThread = ({
+  bot: _bot,
+  systemPrompt: _prompt,
+  ...thread
+}: OrchestrationV2AppThread): OrchestrationV2AppThread => thread;
+
+function carriesThread(
+  event: OrchestrationV2DomainEvent,
+): event is Extract<OrchestrationV2DomainEvent, { payload: OrchestrationV2AppThread }> {
+  return "lineage" in event.payload && "projectId" in event.payload;
+}
+
 /** The thread record an event carries, for the share and the view. */
 const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread | null => {
   switch (event.type) {
@@ -645,7 +657,13 @@ const make = Effect.gen(function* () {
             event.type !== "working-plan.delivery-updated" &&
             (event.type !== "turn-item.updated" || !isWorkingPlanToolItem(event.payload)),
         ),
-        Stream.map(threadStreamEventItem),
+        Stream.map((stored) => {
+          const item = threadStreamEventItem(stored);
+          const { event } = item;
+          return carriesThread(event)
+            ? { ...item, event: { ...event, payload: guestThread(event.payload) } }
+            : item;
+        }),
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
@@ -667,13 +685,22 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const { workingPlan: _plan, workingPlanDelivery: _delivery, ...projection } = snapshot.projection;
+    const {
+      workingPlan: _plan,
+      workingPlanDelivery: _delivery,
+      ...projection
+    } = snapshot.projection;
     const bounded = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
       projection: projectThreadProjectionForWire({
         ...projection,
-        turnItems: projection.turnItems.filter((item) => !isWorkingPlanToolItem(item)).map(guestTurnItem),
-        visibleTurnItems: projection.visibleTurnItems.filter((row) => !isWorkingPlanToolItem(row.item)).map(guestTurnItemRow),
+        thread: guestThread(projection.thread),
+        turnItems: projection.turnItems
+          .filter((item) => !isWorkingPlanToolItem(item))
+          .map(guestTurnItem),
+        visibleTurnItems: projection.visibleTurnItems
+          .filter((row) => !isWorkingPlanToolItem(row.item))
+          .map(guestTurnItemRow),
       }),
       pruneOffWindowMessages,
     });
@@ -785,7 +812,9 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
-    return item === null || isWorkingPlanToolItem(item) ? yield* unavailable : { thread, share, item };
+    return item === null || isWorkingPlanToolItem(item)
+      ? yield* unavailable
+      : { thread, share, item };
   });
 
   const render = Effect.fn("GuestShareService.render")(function* (session: string, itemId: string) {

@@ -239,7 +239,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const rememberedApprovals =
     props.page === "threads" ? projectToolApprovals(targets, projectGroups) : [];
-  const write = async (patch: ServerSettingsPatch) => {
+  const write = (patch: ServerSettingsPatch) => {
+    void saveSettings(patch);
+  };
+  const saveSettings = async (patch: ServerSettingsPatch) => {
     if (writeInFlight.current) {
       const queued = queuedPatch.current;
       queuedPatch.current = {
@@ -354,7 +357,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     reference.environment.serverConfig.environment.capabilities.systemPrompts !==
                       true
                   }
-                  onChange={(systemPrompts) => write({ systemPrompts })}
+                  onChange={(systemPrompts) => saveSettings({ systemPrompts })}
                 />
                 <SettingsSection
                   title={gt`Default workspace`}

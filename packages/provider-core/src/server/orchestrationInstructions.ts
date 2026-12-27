@@ -126,13 +126,15 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
       ? [
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          (state.systemPrompt ?? T3_CODE_ORCHESTRATION_INSTRUCTIONS).trim(),
           ...(state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
-      : []),
+      : state.systemPrompt
+        ? [state.systemPrompt]
+        : []),
   ].join("\n\n");
 }
 
@@ -161,6 +163,7 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
+    input.previousState.systemPrompt === input.state.systemPrompt &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -242,7 +245,11 @@ export function stripT3PromptInstructions(text: string): string {
   return text.slice(...t3UserTextRange(text));
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean, systemPrompt?: string) =>
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  systemPrompt?: string,
+) =>
   (systemPrompt ?? T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
@@ -276,7 +283,13 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools, input.systemPrompt)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.systemPrompt,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -290,6 +303,7 @@ export function t3OrchestrationSystemPrompt(
   hasBrowserTools: boolean,
   systemPrompt?: string,
 ): string | undefined {
-  if (systemPrompt !== undefined) return orchestrationInstructions(hasDeviceTools, hasBrowserTools, systemPrompt);
+  if (systemPrompt !== undefined)
+    return orchestrationInstructions(hasDeviceTools, hasBrowserTools, systemPrompt);
   return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
 }

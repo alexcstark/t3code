@@ -18,7 +18,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { WorkingPlanImportContext } from "./WorkingPlanInspector";
+import { WorkingPlanImportContext } from "./working-plan-import";
 import { CopyTextButton } from "./CopyTextButton";
 
 export function ProposedPlanCard(props: {

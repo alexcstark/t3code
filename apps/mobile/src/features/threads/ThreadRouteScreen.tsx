@@ -940,7 +940,10 @@ function ThreadRouteContent(
   useEffect(() => {
     if (previewTarget) revealPreview();
   }, [previewTarget]);
-  const routeConnectionState = useRouteConnectionState(environmentId, routeEnvironmentRuntime?.connectionState);
+  const routeConnectionState = useRouteConnectionState(
+    environmentId,
+    routeEnvironmentRuntime?.connectionState,
+  );
   const workingPlan = selectedThreadDetail?.workingPlan ?? null;
   const planThreadRef =
     workingPlanSupported && selectedThreadDetail !== null && selectedThread
@@ -1753,9 +1756,14 @@ function ThreadRouteContent(
             />
           )
         }
-        workingPlanImport={!props.inspectorPresentation && planThreadRef && (canOperateThread || workingPlan)
-            ? {hasPlan: workingPlan !== null, open: (markdown) => void importWorkingPlan(markdown)}
-            : null}
+        workingPlanImport={
+          !props.inspectorPresentation && planThreadRef && (canOperateThread || workingPlan)
+            ? {
+                hasPlan: workingPlan !== null,
+                open: (markdown) => void importWorkingPlan(markdown),
+              }
+            : null
+        }
         canOperateThread={canOperateThread}
         selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
         selectedThreadDetailRef={selectedThreadDetailRef}

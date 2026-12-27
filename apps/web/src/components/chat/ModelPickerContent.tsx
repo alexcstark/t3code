@@ -301,13 +301,11 @@ function ModelPickerList({
   };
   const scrollRef = useLegendListRef(listRef, updateScrollFades);
 
+  // A list mounted at zero height on the capacity tab cannot measure its first search results.
+  if (itemKeys.length === 0) return null;
+
   return (
-    <div
-      className={cn(
-        "relative min-h-0 overflow-hidden pr-px",
-        itemKeys.length > 0 ? "flex-1" : "h-0",
-      )}
-    >
+    <div className="relative min-h-0 flex-1 overflow-hidden pr-px">
       <ComboboxListVirtualized aria-label={gt`Models`}>
         <LegendList<string>
           ref={scrollRef}
@@ -1331,19 +1329,19 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               }}
             />
             {showCapacity ? null : (
-            <ModelPickerProviderNotices
-              setupEntries={providerSetupEntries}
-              updateRequiredNotices={updateRequiredNotices}
-              emptyLabel={
-                selectedInstanceId === "favorites" && !isSearching
-                  ? gt`No favorites yet`
-                  : workspaceModelsScanning
-                    ? gt`Searching project models...`
-                    : gt`No models found`
-              }
-              onRequestClose={onRequestClose}
-              onOpenProviderSetup={onOpenProviderSetup}
-            />
+              <ModelPickerProviderNotices
+                setupEntries={providerSetupEntries}
+                updateRequiredNotices={updateRequiredNotices}
+                emptyLabel={
+                  selectedInstanceId === "favorites" && !isSearching
+                    ? gt`No favorites yet`
+                    : workspaceModelsScanning
+                      ? gt`Searching project models...`
+                      : gt`No models found`
+                }
+                onRequestClose={onRequestClose}
+                onOpenProviderSetup={onOpenProviderSetup}
+              />
             )}
             {props.listFooter}
           </div>

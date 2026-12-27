@@ -70,6 +70,7 @@ test(
     await screen.getByRole("button", "Environment disconnected", { exact: true }).waitFor();
     await row.hover();
     await row.getByRole("button", "Settle thread", { exact: true }).tap();
+    await screen.getByRole("button", "Settle", { exact: true }).tap();
     const pending = row.getByText("Pending", { exact: true });
     await pending.waitFor();
 

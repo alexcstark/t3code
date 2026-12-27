@@ -611,7 +611,31 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+export const BOT_MEMORY_LIMIT = 32;
+export const BOT_MEMORY_MAX_LENGTH = 500;
+export const BOT_INSTRUCTIONS_MAX_LENGTH = 4000;
+
+export const ThreadBotSummary = Schema.Struct({
+  avatar: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  paused: Schema.Boolean,
+});
+
+export const ThreadBotProfile = Schema.Struct({
+  ...ThreadBotSummary.fields,
+  instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
+  memories: Schema.Array(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_MEMORY_MAX_LENGTH)),
+  ).check(Schema.isMaxLength(BOT_MEMORY_LIMIT), Schema.isUnique()),
+});
+export type ThreadBotProfile = typeof ThreadBotProfile.Type;
+
+const ThreadBotUpdate = Schema.Struct({
+  expectedRevision: Schema.NullOr(CommandId),
+  profile: Schema.NullOr(ThreadBotProfile),
+});
+
 export const OrchestrationV2AppThread = Schema.Struct({
+  bot: Schema.optional(Schema.Struct({ ...ThreadBotProfile.fields, revision: CommandId })),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -2896,6 +2920,7 @@ export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
+  botSummary: Schema.optional(ThreadBotSummary),
   ...OrchestrationV2CreationFields,
   id: ThreadId,
   projectId: ProjectId,
@@ -3081,6 +3106,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   activeOrderKey: OrchestrationV2ThreadShell.fields.activeOrderKey,
   activeOrderAt: OrchestrationV2ThreadShell.fields.activeOrderAt,
   tags: OrchestrationV2ThreadShell.fields.tags,
+  botSummary: OrchestrationV2ThreadShell.fields.botSummary,
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   lastResultAt: OrchestrationV2ThreadShell.fields.lastResultAt,
@@ -3787,6 +3813,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
+    bot: Schema.optional(ThreadBotProfile),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     threadId: ThreadId,
@@ -3979,6 +4006,7 @@ export const OrchestrationV2Command = Schema.Union([
   ...OrchestrationV2WorkingPlanCommand.members,
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
+    botUpdate: Schema.optional(ThreadBotUpdate),
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),

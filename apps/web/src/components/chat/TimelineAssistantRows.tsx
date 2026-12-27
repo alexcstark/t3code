@@ -37,6 +37,7 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import { BotAvatar } from "../bots/BotAvatar";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -78,7 +79,14 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5" onClick={handleResponseClick}>
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {ctx.botIdentity ? (
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <BotAvatar index={ctx.botIdentity.avatar} size={23} />
+            <span className="truncate">{ctx.botIdentity.name}</span>
+          </h3>
+        ) : (
+          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        )}
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}

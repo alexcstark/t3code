@@ -72,7 +72,7 @@ function taskScheduleLine(
   );
 }
 
-export function ThreadAutomationsPanel(props: {
+export function useThreadAutomations(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
@@ -90,7 +90,6 @@ export function ThreadAutomationsPanel(props: {
     label: "thread automation run now",
   });
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -98,8 +97,6 @@ export function ThreadAutomationsPanel(props: {
   const boundTasks = (tasksQuery.data?.tasks ?? []).filter(
     (task) => task.threadId === props.threadId,
   );
-
-  if (tasksQuery.error === null && boundTasks.length === 0) return null;
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(
@@ -145,6 +142,19 @@ export function ThreadAutomationsPanel(props: {
     }
   };
 
+  return { tasksQuery, boundTasks, busyTaskId, canOperate, toggleEnabled, runNow, timestampFormat };
+}
+
+export function ThreadAutomationsPanel(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const { tasksQuery, boundTasks, busyTaskId, canOperate, toggleEnabled, runNow, timestampFormat } =
+    useThreadAutomations(props);
+  const navigate = useNavigate();
+  const gt = useGT();
+  const m = useMessages();
+  if (tasksQuery.error === null && boundTasks.length === 0) return null;
   return (
     <ThreadDetailsSection
       headingId="thread-details-automations-heading"

@@ -80,7 +80,7 @@ export function AutomationsPage() {
           <WorkspacePageContainer width="readable" className="gap-4">
             {unavailable.length > 0 ? (
               <p className="text-xs text-muted-foreground">
-                {gt`Automations are unavailable until these environments reconnect — ${{environments:unavailable.map((env) => env.label).join(", ")}}.`}
+                {gt`Waiting for these environments to reconnect. ${{ environments: unavailable.map((env) => env.label).join(", ") }}.`}
               </p>
             ) : null}
 

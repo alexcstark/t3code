@@ -1,5 +1,6 @@
+import { readEnvironmentSupportsBots } from "../state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { type M, msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -257,6 +258,15 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "./ui/alert-dialog";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
@@ -272,6 +282,8 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { BotList, BotSetup } from "./bots/BotList";
+import { canConvertToBot } from "./threadActionMenu.logic";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -676,6 +688,7 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
+    ...partition.bots,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -702,6 +715,7 @@ function useSidebarThreads(input: {
       optimisticDrop === null
         ? partition.searchableThreads
         : [
+            ...partition.bots,
             ...pinnedThreads,
             ...activeThreads,
             ...workingThreads,
@@ -816,30 +830,35 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             };
           },
   });
+  const bots = [...partition.activeThreads, ...partition.workingThreads, ...partition.pinnedThreads]
+    .filter((thread) => thread.bot !== undefined)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const ordinary = (thread: EnvironmentThreadShell) => !thread.bot;
   const draggableThreadKeys = resolveSidebarReorderableThreadKeys({
-    threads: partition.visibleThreads,
+    threads: partition.visibleThreads.filter(ordinary),
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
   return {
+    bots,
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
-        ? partition.pinnedThreads
+        ? partition.pinnedThreads.filter(ordinary)
         : orderItemsByPreferredIds({
-            items: partition.pinnedThreads,
+            items: partition.pinnedThreads.filter(ordinary),
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
     draggableThreadKeys,
     activeThreads:
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
-        ? partition.activeThreads
+        ? partition.activeThreads.filter(ordinary)
         : orderItemsByPreferredIds({
-            items: partition.activeThreads,
+            items: partition.activeThreads.filter(ordinary),
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-    workingThreads: partition.workingThreads,
+    workingThreads: partition.workingThreads.filter(ordinary),
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
@@ -1153,6 +1172,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
+  const [settleTarget, setSettleTarget] = useState<{
+    readonly threadRef: ScopedThreadRef;
+    readonly title: string;
+  } | null>(null);
   const canOperateRenamingThread = useEnvironmentScope(
     renamingThreadRef?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -1475,7 +1498,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const botProjects = projects.filter(
+    (project) =>
+      project.archivedAt == null &&
+      !project.isScratch &&
+      serverConfigs.has(project.environmentId) &&
+      readEnvironmentSupportsBots(project.environmentId) &&
+      connectedEnvironmentIds.includes(project.environmentId) &&
+      readEnvironmentScope(project.environmentId, AuthOrchestrationOperateScope),
+  );
+  const [botEditor, setBotEditor] = useState<EnvironmentThreadShell | "new" | null>(null);
   const {
+    bots,
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
@@ -1862,6 +1896,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
 
+  const currentBotProject =
+    botEditor === "new" && routeRowThreadKey ? threadByKey.get(routeRowThreadKey) : undefined;
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
@@ -2006,6 +2042,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         stayOnRouteThread(threadKey);
       }
     })();
+  };
+  const attemptDelete = async (threadRef: ScopedThreadRef) => {
+    const result = await deleteThread(threadRef);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to delete thread`,
+          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
+        }),
+      );
+    }
+  };
+  const requestSettle = useStableCallback((threadRef: ScopedThreadRef) => {
+    if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) {
+      attemptSettle(threadRef);
+      return;
+    }
+    const thread = readThreadShell(threadRef);
+    if (thread) setSettleTarget({ threadRef, title: thread.title });
+  });
+  const finishSettleChoice = (choice: "settle" | "delete") => {
+    if (settleTarget === null) return;
+    setSettleTarget(null);
+    if (choice === "settle") attemptSettle(settleTarget.threadRef);
+    else void attemptDelete(settleTarget.threadRef);
   };
   const attemptSettleStable = useStableCallback(attemptSettle);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
@@ -3431,6 +3494,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
               {
+                canConvertToBot:
+                  canConvertToBot(thread) && readEnvironmentSupportsBots(thread.environmentId),
                 canOperate: readEnvironmentScope(
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
@@ -3465,8 +3530,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
-                  pinning: configLoaded,
-                  titleRegeneration: configLoaded,
+                  pinning: !thread.bot && configLoaded,
+                  titleRegeneration: !thread.bot && configLoaded,
                 },
                 snoozePresets,
                 confirmsDelete: confirmThreadDelete,
@@ -3496,6 +3561,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   messages,
                 );
           if (preset) attemptSnooze(threadRef, preset);
+          return;
+        }
+        if (clicked.value === "convert-to-bot") {
+          setBotEditor(thread);
           return;
         }
         switch (clicked.value) {
@@ -3640,18 +3709,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }
-            const result = await deleteThread(threadRef);
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: gt`Failed to delete thread`,
-                  description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
-                }),
-              );
-              return;
-            }
+            await attemptDelete(threadRef);
             return;
           }
           default:
@@ -3786,6 +3844,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop>
+      <AlertDialog
+        open={settleTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettleTarget(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Settle or delete thread?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                Settle “<Var>{settleTarget?.title}</Var>” to keep it in Settled, or delete it to
+                permanently clear its conversation history.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button variant="destructive" onClick={() => finishSettleChoice("delete")}>
+              <T>Delete</T>
+            </Button>
+            <Button onClick={() => finishSettleChoice("settle")}>
+              <T>Settle</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -3882,6 +3971,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads && (bots.length > 0 || botProjects.length > 0) ? (
+            <BotList
+              canCreate={botProjects.length > 0}
+              bots={bots}
+              activeKey={routeRowThreadKey}
+              onOpen={navigateToThread}
+              onNew={() => setBotEditor("new")}
+              onContextMenu={(ref, position) => handleThreadContextMenu(ref, position, "mouse")}
+              environmentLabels={environmentLabelById}
+            />
+          ) : null}
+          {botEditor ? (
+            <BotSetup
+              thread={botEditor === "new" ? null : botEditor}
+              projects={botProjects}
+              preferred={
+                (currentBotProject && {
+                  id: currentBotProject.projectId,
+                  environmentId: currentBotProject.environmentId,
+                }) ??
+                scopedProjectGroups[0]?.memberProjects[0] ??
+                null
+              }
+              environmentLabels={environmentLabelById}
+              onClose={() => setBotEditor(null)}
+              onOpen={navigateToThread}
+            />
+          ) : null}
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches
@@ -3960,7 +4077,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
-          {showEmptyState ? (
+          {showEmptyState && bots.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {projects.length === 0 ? (
                 <>
@@ -4178,7 +4295,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isRenaming={renamingThreadKey === threadKey}
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
-                          onSettle={attemptSettleStable}
+                          onSettle={requestSettle}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}

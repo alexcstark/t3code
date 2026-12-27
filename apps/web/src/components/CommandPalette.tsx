@@ -1553,19 +1553,21 @@ function OpenCommandPaletteDialog(props: {
       title: gt`Open working plan`,
       searchTerms: ["plan", "steps", "checklist", "notes"],
       icon: <ListChecks className={ITEM_ICON_CLASS} />,
-      run: async () => { useRightPanelStore.getState().open(previewPanelThreadRef, "working-plan"); },
+      run: async () => {
+        useRightPanelStore.getState().open(previewPanelThreadRef, "working-plan");
+      },
     });
   }
   if (projectSearchItems.length > 0) {
     actionItems.push({
       kind: "submenu",
       value: "action:switch-project",
-      searchTerms: ["switch project","open project","go to project","jump"],
+      searchTerms: ["switch project", "open project", "go to project", "jump"],
       title: gt`Switch project...`,
       icon: <FolderIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <FolderIcon className={ADDON_ICON_CLASS} />,
       shortcutCommand: "project.switch",
-      groups: [{value:"switch-project",label:gt`Projects`,items:projectSearchItems}],
+      groups: [{ value: "switch-project", label: gt`Projects`, items: projectSearchItems }],
     });
   }
 
@@ -2206,23 +2208,25 @@ function OpenCommandPaletteDialog(props: {
         ? addProjectEntryGroups()
         : currentView?.groups[0]?.value === "environments"
           ? addProjectEnvironmentGroups
-          : currentView?.groups[0]?.value === "switch-project" ? [{value:"switch-project", label:gt`Projects`, items:projectSearchItems}]
-          : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
-            ? [
-                {
-                  value: NEW_THREAD_IN_GROUP,
-                  label: gt`Projects`,
-                  // Every project archived and no "No project" home leaves only adding one.
-                  items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
-                },
-              ]
-            : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
-              ? portForwardItem.groups
-              : currentView?.groups[0]?.value === "themes"
-                ? changeThemeItem.groups
-                : currentView?.groups[0]?.value === "appearance"
-                  ? changeAppearanceItem.groups
-                  : (currentView?.groups ?? rootGroups);
+          : currentView?.groups[0]?.value === "switch-project"
+            ? [{ value: "switch-project", label: gt`Projects`, items: projectSearchItems }]
+            : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
+              ? [
+                  {
+                    value: NEW_THREAD_IN_GROUP,
+                    label: gt`Projects`,
+                    // Every project archived and no "No project" home leaves only adding one.
+                    items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
+                  },
+                ]
+              : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) &&
+                  portForwardItem
+                ? portForwardItem.groups
+                : currentView?.groups[0]?.value === "themes"
+                  ? changeThemeItem.groups
+                  : currentView?.groups[0]?.value === "appearance"
+                    ? changeAppearanceItem.groups
+                    : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;

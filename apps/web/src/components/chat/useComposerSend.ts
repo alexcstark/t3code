@@ -865,10 +865,7 @@ export function useComposerSend(input: ComposerSendInput) {
             branch: activeThreadBranch,
           });
     if (multipleModelBlock === "server-outdated") {
-      setThreadError(
-        activeThread.id,
-        m(msg`Update this server before starting multiple models.`),
-      );
+      setThreadError(activeThread.id, m(msg`Update this server before starting multiple models.`));
       return;
     }
     if (multipleModelBlock === "needs-new-git-thread") {

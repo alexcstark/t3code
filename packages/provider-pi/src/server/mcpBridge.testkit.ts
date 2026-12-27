@@ -60,6 +60,8 @@ function activatesOnRegistration(tool: RegisteredTool) {
 
 export async function loadMcpBridge(
   options: {
+    readonly systemPrompt?: string;
+    readonly mcpAvailable?: boolean;
     readonly modern?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly result?: unknown;
@@ -105,7 +107,8 @@ export async function loadMcpBridge(
     process: {
       env: {
         T3_MCP_BROWSER_TOOLS: options.browserToolsAvailable ? "1" : "0",
-        T3_MCP_URL: "http://fixture.invalid/mcp",
+        T3_PI_SYSTEM_PROMPT: options.systemPrompt,
+        T3_MCP_URL: options.mcpAvailable === false ? undefined : "http://fixture.invalid/mcp",
         T3_MCP_BEARER_TOKEN: "fixture-token",
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,

@@ -124,8 +124,8 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             <ComposerControlIcon icon={planMode.active ? PencilRulerIcon : BotIcon} size={size} />
             <span data-composer-control-label className={size === "xs" ? "sr-only" : undefined}>
               {planMode.active
-                ? gt({context: "composer mode"})`Plan`
-                : gt({context: "composer mode"})`Build`}
+                ? gt({ context: "composer mode" })`Plan`
+                : gt({ context: "composer mode" })`Build`}
             </span>
           </TooltipTrigger>
           <TooltipPopup side="top">

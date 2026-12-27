@@ -19,6 +19,7 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "test-prompt" }));
 vi.mock("react-native", () => ({
   View: Children,
   Alert: { alert: mocks.alert },

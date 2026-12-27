@@ -578,9 +578,12 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
-      const systemPrompt = input.systemPrompt === undefined && caller !== undefined
-        ? (yield* context.threads.getThreadRecords(caller.id, []).pipe(Effect.mapError(unavailable))).thread.systemPrompt
-        : input.systemPrompt ?? undefined;
+      const systemPrompt =
+        input.systemPrompt === undefined && caller !== undefined
+          ? (yield* context.threads
+              .getThreadRecords(caller.id, [])
+              .pipe(Effect.mapError(unavailable))).thread.systemPrompt
+          : (input.systemPrompt ?? undefined);
       const result = yield* ThreadMessageIntake.launchThread({
         ...(systemPrompt === undefined ? {} : { systemPrompt }),
         commandId,

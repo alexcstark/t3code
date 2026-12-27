@@ -162,6 +162,10 @@ const clientLaunchHarness = (input: {
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        getThreadRecords: (threadId, fields, filter) =>
+          input.callerThread?.id === threadId
+            ? Effect.succeed(idleThreadProjection(input.callerThread))
+            : real.getThreadRecords(threadId, fields, filter),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);

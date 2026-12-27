@@ -1,3 +1,4 @@
+import { BOT_MEMORY_LIMIT, BOT_MEMORY_MAX_LENGTH } from "@t3tools/contracts/orchestrationV2";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -1020,6 +1021,30 @@ function pendingThreadTitleGenerationEffect(
     threadId,
     request: { type: "thread-title.generate", kind },
   };
+}
+
+// Only a direct, single-line user request may save a memory. Re-deliveries and
+// forwarded text can contain the same words without the user's intent.
+function requestedBotMemory(
+  command: Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+) {
+  const directUserMessage =
+    command.createdBy === "user" &&
+    (command.creationSource === "web" || command.creationSource === "mobile") &&
+    command.scheduledTaskId === undefined &&
+    command.guestMessageId === undefined &&
+    command.senderThreadId === undefined &&
+    command.linkedSender === undefined &&
+    command.notification === undefined &&
+    command.steerFollowUpOfRunId === undefined &&
+    command.manualContinuationOfRunId === undefined &&
+    command.usageLimitContinuationOfRunId === undefined &&
+    command.restartContinuationOfRunId === undefined &&
+    command.delegatedCompletion === undefined &&
+    command.attachments.length === 0 &&
+    !command.context?.records.length;
+  if (!directUserMessage) return undefined;
+  return /^remember[,:]?[ \t]+(?:that[ \t]+)?([^?\r\n]+)$/i.exec(command.text.trim())?.[1]?.trim();
 }
 
 // Clients seed a new thread with its first message, and empty threads start as "New thread" or
@@ -5267,6 +5292,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "orchestration_v2.driver": command.modelSelection.instanceId,
     });
 
+    if (command.bot && command.workflowRun) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A workflow run cannot be a bot.",
+      });
+    }
+
     // Tombstones reserve their ids too; recreating one would overwrite its history.
     const existing = yield* findThread(command.threadId);
     if (existing !== null) {
@@ -5290,7 +5323,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       id: command.threadId,
       projectId: command.projectId,
       title: command.title,
-      ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
+      ...(command.bot ? { bot: { ...command.bot, revision: command.commandId } } : {}),
+      ...(command.bot || command.titleRenamed === true ? { titleRenamed: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
@@ -6017,7 +6051,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
-    if (command.type === "thread.metadata.update" && (command.expectedEmpty === true || command.systemPrompt !== undefined)) {
+    if (
+      command.type === "thread.metadata.update" &&
+      (command.expectedEmpty === true || command.systemPrompt !== undefined)
+    ) {
       const runCount = yield* projectionStore
         .getRunCount(command.threadId)
         .pipe(mapDispatchError(command));
@@ -6030,6 +6067,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: `Thread ${command.threadId} is no longer empty.`,
         });
+    }
+    if (
+      command.type === "thread.metadata.update" &&
+      command.regenerateTitle &&
+      (thread.bot || command.botUpdate?.profile)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Rename the bot to change its name.",
+      });
+    }
+    if (command.type === "thread.metadata.update" && command.botUpdate) {
+      if (command.botUpdate.expectedRevision !== (thread.bot?.revision ?? null)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The bot changed on another device. Reopen the editor and try again.",
+        });
+      }
+      if (
+        command.botUpdate.profile &&
+        (thread.archivedAt !== null || thread.workflowRun || thread.lineage.parentThreadId !== null)
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Choose an unarchived, top-level thread for a bot.",
+        });
+      }
     }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
@@ -6826,6 +6893,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.botUpdate === undefined
+              ? {}
+              : command.botUpdate.profile === null
+                ? { bot: undefined }
+                : {
+                    bot: { ...command.botUpdate.profile, revision: command.commandId },
+                    titleRenamed: true,
+                    ...(thread.bot
+                      ? {}
+                      : {
+                          settledAt: null,
+                          settledOverride: null,
+                          snoozedAt: null,
+                          snoozedUntil: null,
+                        }),
+                  }),
             ...(command.systemPrompt === undefined
               ? {}
               : { systemPrompt: command.systemPrompt ?? undefined }),
@@ -6876,7 +6959,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }),
             ...(command.regenerateTitle === true
               ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
-              : command.regenerateTitle === false || command.title !== undefined
+              : command.regenerateTitle === false ||
+                  command.title !== undefined ||
+                  command.botUpdate?.profile
                 ? { titleRegeneration: null }
                 : {}),
             updatedAt: now,
@@ -9283,6 +9368,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (
+      command.scheduledTaskId !== undefined &&
+      projection.thread.bot &&
+      (projection.thread.bot.paused || projection.thread.archivedAt !== null)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This bot's routines are paused.",
+      });
+    }
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
       options?.askingProviderThreadId ??
@@ -9634,6 +9730,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
       projection = applyToProjection(projection, event);
+    }
+    const bot = projection.thread.bot;
+    if (bot) {
+      const memory = requestedBotMemory(command);
+      if (memory && !bot.memories.includes(memory)) {
+        if (memory.length > BOT_MEMORY_MAX_LENGTH || bot.memories.length >= BOT_MEMORY_LIMIT) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This memory does not fit. Shorten the note or remove a saved memory first.",
+          });
+        }
+        const now = yield* DateTime.now;
+        const event = yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            updatedAt: now,
+            bot: { ...bot, memories: [memory, ...bot.memories], revision: command.commandId },
+          },
+        });
+        projection = applyToProjection(projection, event);
+      }
     }
     const userMessages = projection.messages.filter((message) => message.role === "user");
     // The recent runs can hold only a `/compact` while an older prompt
@@ -19964,6 +20088,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (
+          thread.bot !== undefined ||
           thread.settledOverride === "settled" ||
           (thread.settledOverride === "active" &&
             (command.settledAt === undefined ||
@@ -20140,7 +20265,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
             ),
           );
-          if (runs > 0 || messages > 0 || (yield* projectionStore.getWorkingPlan(command.threadId).pipe(mapDispatchError(command))).workingPlan !== undefined) {
+          if (
+            runs > 0 ||
+            messages > 0 ||
+            (yield* projectionStore
+              .getWorkingPlan(command.threadId)
+              .pipe(mapDispatchError(command))).workingPlan !== undefined
+          ) {
             return { events: [], effects: [] };
           }
         }

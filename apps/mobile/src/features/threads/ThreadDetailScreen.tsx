@@ -1,6 +1,6 @@
 import type { SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import type { WorkingPlanImportAction } from "./WorkingPlanInspector";
+import type { WorkingPlanImportAction } from "./working-plan-import";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";

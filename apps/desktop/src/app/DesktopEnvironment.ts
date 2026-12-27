@@ -110,7 +110,10 @@ export function resolveDesktopAppBranding(input: {
   readonly displayName?: Option.Option<string>;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
-  const displayName = Option.getOrElse(input.displayName ?? Option.none(), () => `${APP_BASE_NAME} (${stageLabel})`);
+  const displayName = Option.getOrElse(
+    input.displayName ?? Option.none(),
+    () => `${APP_BASE_NAME} (${stageLabel})`,
+  );
   return {
     baseName: Option.getOrElse(input.displayName ?? Option.none(), () => APP_BASE_NAME),
     stageLabel,

@@ -7,7 +7,7 @@ import { remainingPercent } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
@@ -140,9 +140,7 @@ export function rankProviderCapacity(input: {
         remainingPercent: limiting ? remainingPercent(limiting) : null,
         limitingWindow: limiting?.label ?? null,
         usageStatus: limiting
-          ? resolve(
-              msg`${remainingPercent(limiting)}% left · ${limiting.label}`,
-            )
+          ? resolve(msg`${remainingPercent(limiting)}% left · ${limiting.label}`)
           : expired
             ? resolve(msg`Usage needs refresh`)
             : limits?.unavailable?.reason === "probeFailed"

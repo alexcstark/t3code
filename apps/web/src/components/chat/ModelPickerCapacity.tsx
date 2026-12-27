@@ -87,13 +87,13 @@ export function ModelPickerCapacity(props: {
               <span className="shrink-0 text-xs tabular-nums">
                 {item.remainingPercent === null
                   ? gt`Unknown`
-                  : gt`${{remaining:item.remainingPercent}}% left`}
+                  : gt`${{ remaining: item.remainingPercent }}% left`}
               </span>
             </TooltipTrigger>
             <TooltipPopup side="left">
               {item.usageStatus}. {providerCapacityActivityLabel(item, messages)}.
               {item.provider.usageLimits
-                ? gt` Last checked ${{time:new Date(item.provider.usageLimits.checkedAt).toLocaleString()}}.`
+                ? gt` Last checked ${{ time: new Date(item.provider.usageLimits.checkedAt).toLocaleString() }}.`
                 : ""}
             </TooltipPopup>
           </Tooltip>

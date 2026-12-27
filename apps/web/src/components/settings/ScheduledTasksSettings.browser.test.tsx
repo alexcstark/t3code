@@ -295,6 +295,7 @@ describe("ScheduledTasksSettings", () => {
       }
       await fillTitleAndPrompt();
       await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+      await userEvent.fill(page.getByPlaceholder("Search models..."), "GPT-5.4");
       await page.getByRole("option", { name: /GPT-5.4/ }).click();
       await expect.element(page.getByRole("button", { name: "High", exact: true })).toBeVisible();
       await page.getByRole("button", { name: editing ? "Save task" : "Create task" }).click();
@@ -330,6 +331,7 @@ describe("ScheduledTasksSettings", () => {
     await screen.rerender(<ScheduledTasksSettings />);
     await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
     await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+    await userEvent.fill(page.getByPlaceholder("Search models..."), "Plain model");
     await page.getByRole("option", { name: /Plain model/ }).click();
     expect(page.getByRole("button", { name: "High", exact: true }).query()).toBeNull();
     await page.getByRole("button", { name: "Save task" }).click();

@@ -9,10 +9,16 @@ import {
   workingPlanSaveFailure,
 } from "@t3tools/client-runtime/working-plan";
 import { CommandId, type RunId } from "@t3tools/contracts/baseSchemas";
-import { WORKING_PLAN_LIMITS, type WorkingPlan, type WorkingPlanContent, type WorkingPlanDelivery, type WorkingPlanStep } from "@t3tools/contracts/orchestrationV2";
+import {
+  WORKING_PLAN_LIMITS,
+  type WorkingPlan,
+  type WorkingPlanContent,
+  type WorkingPlanDelivery,
+  type WorkingPlanStep,
+} from "@t3tools/contracts/orchestrationV2";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
-import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { TextInput, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -24,13 +30,6 @@ import { uuidv4 } from "../../lib/uuid";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
-
-export interface WorkingPlanImportAction {
-  readonly hasPlan: boolean;
-  readonly open: (markdown: string) => void;
-}
-
-export const WorkingPlanImportContext = createContext<WorkingPlanImportAction | null>(null);
 
 const PLAN_INPUT = "rounded-lg border border-border px-3 py-2 text-base text-foreground";
 
@@ -184,9 +183,7 @@ export function WorkingPlanInspector(props: {
                     <View className="flex-row flex-wrap items-center gap-1">
                       <Button
                         size="compact"
-                        label={
-                          step.status === "completed" ? gt`Reopen step` : gt`Complete step`
-                        }
+                        label={step.status === "completed" ? gt`Reopen step` : gt`Complete step`}
                         onPress={() =>
                           updateStep({
                             ...step,

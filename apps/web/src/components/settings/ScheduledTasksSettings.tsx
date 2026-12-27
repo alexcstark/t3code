@@ -1481,17 +1481,25 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
-function ScheduledTaskEditorDialog({
+type BoundBotThread = {
+  readonly id: ThreadId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+};
+
+export function ScheduledTaskEditorDialog({
+  botThread,
   finalFocus,
   initialEnvironmentId,
   task,
   template,
   onClose,
 }: {
-  readonly finalFocus: (() => boolean) | undefined;
+  readonly finalFocus?: (() => boolean) | undefined;
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
   readonly template?: Partial<DraftState> | undefined;
+  readonly botThread?: BoundBotThread | undefined;
   readonly onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
@@ -1507,6 +1515,7 @@ function ScheduledTaskEditorDialog({
       {/* The form owns the draft so a keystroke re-renders it, not the dialog chrome. */}
       <DialogPopup className="max-w-xl" {...(finalFocus && { finalFocus })}>
         <ScheduledTaskEditorForm
+          botThread={botThread}
           initialEnvironmentId={initialEnvironmentId}
           task={task}
           template={template}
@@ -1687,6 +1696,7 @@ function ScheduledTaskDestination({
 }
 
 function ScheduledTaskEditorForm({
+  botThread,
   initialEnvironmentId,
   task,
   template,
@@ -1697,6 +1707,7 @@ function ScheduledTaskEditorForm({
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
   readonly template?: Partial<DraftState> | undefined;
+  readonly botThread?: BoundBotThread | undefined;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
   readonly onClose: () => void;
@@ -1740,11 +1751,20 @@ function ScheduledTaskEditorForm({
   const [draft, setDraft] = useState<DraftState>(() =>
     task
       ? taskToDraft(task)
-      : {
-          ...EMPTY_DRAFT,
-          ...template,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
-        },
+      : botThread
+        ? {
+            ...EMPTY_DRAFT,
+            runtimeMode: "approval-required",
+            workspaceMode: "root",
+            threadMode: "continue",
+            threadId: botThread.id,
+            projectId: botThread.projectId,
+          }
+        : {
+            ...EMPTY_DRAFT,
+            ...template,
+            projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
+          },
   );
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = scopedProjects
@@ -1966,7 +1986,7 @@ function ScheduledTaskEditorForm({
           <Field label={gt`Runs on`} htmlFor="scheduled-task-environment">
             <Select
               value={environmentId}
-              disabled={task !== null || saving}
+              disabled={botThread !== undefined || task !== null || saving}
               onValueChange={(id) => {
                 const next = connectedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
@@ -2050,24 +2070,30 @@ function ScheduledTaskEditorForm({
             />
           </Field>
 
-          <ScheduledTaskDestination
-            environmentId={environmentId}
-            projectId={selectedProjectId}
-            threadId={draft.threadId ? (draft.threadId as ThreadId) : null}
-            threadMode={draft.threadMode}
-            // Without thread modes there is no way back to a new thread each run, so stay read-only.
-            disabled={saving || !connected || !offersThreadModes}
-            onSelect={(threadId) => setDraft((current) => ({ ...current, threadId }))}
-            onThreadModeChange={
-              offersThreadModes
-                ? (threadMode) =>
-                    setDraft((current) => ({
-                      ...(threadMode === "new_thread" ? unbindDraftFromThread(current) : current),
-                      threadMode,
-                    }))
-                : undefined
-            }
-          />
+          {botThread ? (
+            <p className="text-sm text-muted-foreground">
+              {gt`Runs in ${{ name: botThread.title }}`}
+            </p>
+          ) : (
+            <ScheduledTaskDestination
+              environmentId={environmentId}
+              projectId={selectedProjectId}
+              threadId={draft.threadId ? (draft.threadId as ThreadId) : null}
+              threadMode={draft.threadMode}
+              // Without thread modes there is no way back to a new thread each run, so stay read-only.
+              disabled={saving || !connected || !offersThreadModes}
+              onSelect={(threadId) => setDraft((current) => ({ ...current, threadId }))}
+              onThreadModeChange={
+                offersThreadModes
+                  ? (threadMode) =>
+                      setDraft((current) => ({
+                        ...(threadMode === "new_thread" ? unbindDraftFromThread(current) : current),
+                        threadMode,
+                      }))
+                  : undefined
+              }
+            />
+          )}
 
           {draft.threadMode === "continue" &&
           environment?.serverConfig?.environment.capabilities.scheduledTaskSendMode === true ? (
@@ -2108,6 +2134,7 @@ function ScheduledTaskEditorForm({
             <Field label={gt`Project`} htmlFor="scheduled-task-project">
               <Select
                 value={selectedProjectId}
+                disabled={botThread !== undefined}
                 onValueChange={(projectId) =>
                   setDraft((current) => changeDraftProject(current, projectId ?? "", task))
                 }

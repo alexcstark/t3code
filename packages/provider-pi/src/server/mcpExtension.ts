@@ -658,9 +658,36 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
+  const systemPrompt = process.env[piMcpConfig.SYSTEM_PROMPT_ENV];
   const endpoint = env(piMcpConfig.URL_ENV);
   const token = env(piMcpConfig.TOKEN_ENV);
+  const appendGuidance = (
+    event: {
+      systemPrompt: string;
+      systemPromptOptions?: {
+        sections?: Record<string, string> | null;
+        forceSystemPrompt?: string;
+      };
+    },
+    instructions: string,
+  ) => {
+    const sections = event.systemPromptOptions?.sections;
+    if (
+      sections &&
+      typeof sections === "object" &&
+      event.systemPromptOptions?.forceSystemPrompt === undefined
+    ) {
+      // A full prompt override bypasses Pi's later section rendering.
+      sections.t3_code_orchestration = instructions;
+      return undefined;
+    }
+    return {
+      systemPrompt: instructions ? event.systemPrompt + "\n\n" + instructions : event.systemPrompt,
+    };
+  };
   if (endpoint === undefined || token === undefined) {
+    if (systemPrompt !== undefined)
+      pi.on("before_agent_start", (event) => appendGuidance(event, systemPrompt));
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
         "t3-code MCP unavailable: T3_MCP_URL or T3_MCP_BEARER_TOKEN is missing.",
@@ -859,20 +886,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       ? piMcpConfig.ORCHESTRATION_INSTRUCTIONS
       : piMcpConfig.DELEGATE_ONLY_INSTRUCTIONS;
     const instructions =
-      (process.env[piMcpConfig.SYSTEM_PROMPT_ENV] ?? orchestration) +
-      "\n\n" +
-      piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS +
+      [systemPrompt ?? orchestration, piMcpConfig.PULL_REQUEST_LINKING_INSTRUCTIONS]
+        .filter(Boolean)
+        .join("\n\n") +
       (env(piMcpConfig.BROWSER_TOOLS_ENV) === "1" ? "\n\n" + piMcpConfig.BROWSER_INSTRUCTIONS : "");
-    const sections = event.systemPromptOptions?.sections;
-    if (
-      sections &&
-      typeof sections === "object" &&
-      event.systemPromptOptions?.forceSystemPrompt === undefined
-    ) {
-      // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
-      return undefined;
-    }
-    return { systemPrompt: event.systemPrompt + "\n\n" + instructions };
+    return appendGuidance(event, instructions);
   });
 }

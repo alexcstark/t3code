@@ -1,4 +1,4 @@
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import { emptyWorkingPlan, workingPlanEditorAtom } from "./workingPlan.ts";

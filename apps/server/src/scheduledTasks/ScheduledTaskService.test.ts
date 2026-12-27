@@ -1340,6 +1340,41 @@ it.effect("a declined steer reads as queued until its own run starts, however lo
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("an existing routine cannot run manually while its bot is paused", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const projectId = ProjectId.make("project:test");
+    const threadId = ThreadId.make("thread:paused-bot");
+    yield* Effect.gen(function* () {
+      yield* seedThread(threadId, projectId, {
+        bot: {
+          avatar: 1,
+          paused: true,
+          revision: CommandId.make("bot-revision"),
+          instructions: "Review",
+          memories: [],
+        },
+      });
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        id: ScheduledTaskId.make("task:paused"),
+        title: "Review",
+        prompt: "Review this change",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId,
+        threadId,
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      });
+      const failure = yield* Effect.flip(service.runNow({ id: task.id }));
+      assert.match(failure.message, /routines are paused/);
+    }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a bound run follows its thread when promotion moves it mid-send", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -1351,9 +1386,8 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
     const sends = yield* Ref.make<Array<{ projectId: ProjectId; commandId: string; mode: string }>>(
       [],
     );
-    // Saving reads it first. Then the rebind lands, and the promotion commits between the shell
-    // read and the retry.
-    const shellProjects = yield* Ref.make([promoted, scratch, promoted]);
+    // Saving and the pause check see the binding before the rebind. Promotion lands on retry.
+    const shellProjects = yield* Ref.make([promoted, promoted, scratch, promoted]);
     const layer = makeScheduledTaskServiceLayer({
       sql,
       decorateThreadManagement: (real) => ({

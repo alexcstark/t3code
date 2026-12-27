@@ -522,6 +522,7 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
+  botName?: string | undefined;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -3558,7 +3559,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
-        planMode={canChangeInteractionMode ? { active: interactionMode === "plan", toggle: toggleInteractionMode } : null}
+        planMode={
+          canChangeInteractionMode
+            ? { active: interactionMode === "plan", toggle: toggleInteractionMode }
+            : null
+        }
         currentThreadId={routeKind === "server" ? activeThreadId : null}
         environmentId={environmentId}
         workspaceCwd={gitCwd}
@@ -5524,7 +5529,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                (props.botName
+                                  ? gt`Message ${{ name: props.botName }}…`
+                                  : m(DEFAULT_COMPOSER_PLACEHOLDER)))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (

@@ -84,12 +84,14 @@ describe("T3 device instructions", () => {
     "replaces orchestration guidance with a saved prompt, MCP=%s",
     (hasT3Mcp) => {
       const systemPrompt = "Use the team's review checklist.";
-      assert.equal(t3OrchestrationSystemPrompt(hasT3Mcp, false, systemPrompt), systemPrompt);
-      assert.equal(t3OrchestrationSystemPrompt(hasT3Mcp, false, ""), "");
+      assert.equal(t3OrchestrationSystemPrompt(hasT3Mcp, false, false, systemPrompt), systemPrompt);
+      assert.equal(t3OrchestrationSystemPrompt(hasT3Mcp, false, false, ""), "");
       const injected = t3OrchestrationPrompt({
         prompt: "Review this change.",
         hasT3Mcp,
         hasDeviceTools: false,
+        hasBrowserTools: false,
+        browserInstructionsDelivered: false,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
         systemPrompt,
@@ -101,6 +103,8 @@ describe("T3 device instructions", () => {
           prompt: "Continue.",
           hasT3Mcp,
           hasDeviceTools: false,
+          hasBrowserTools: false,
+          browserInstructionsDelivered: false,
           orchestrationDelivered: true,
           deviceInstructionsDelivered: false,
           systemPrompt,
@@ -115,6 +119,7 @@ describe("T3 device instructions", () => {
       interactionMode: "plan" as const,
       hasT3Mcp: true,
       hasDeviceTools: false,
+      hasBrowserTools: true,
       systemPrompt: "",
     };
     const disabled = t3AcpPromptWithInstructions({ prompt: "Review.", state: previousState });

@@ -147,10 +147,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        setThreadError(
-          threadId,
-          thrownErrorMessage(error, m) ?? m(msg`Could not resume thread.`),
-        );
+        setThreadError(threadId, thrownErrorMessage(error, m) ?? m(msg`Could not resume thread.`));
       }
     } else {
       clearUsageLimitsFor(routeThreadKey);

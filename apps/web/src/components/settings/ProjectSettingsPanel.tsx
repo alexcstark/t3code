@@ -333,8 +333,15 @@ function ProjectDetail({
     } else {
       next[group.projectKey] = environmentId as (typeof next)[string];
     }
-    void persistClientSettingsUpdate((current) => ({...current,projectDefaultEnvironmentIds:next})).catch((error) => {
-      toastManager.add({type:"error", title:gt`Could not save the project location`, description:String(error)});
+    void persistClientSettingsUpdate((current) => ({
+      ...current,
+      projectDefaultEnvironmentIds: next,
+    })).catch((error) => {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not save the project location`,
+        description: String(error),
+      });
     });
   };
   const environmentLabel = (environmentId: string) =>

@@ -37,7 +37,10 @@ export function useSettingsWriter() {
           targets.find((target) => target.environment.environmentId === entry.environmentId)
             ?.environment.label ?? entry.environmentId;
         const error = squashAtomCommandFailure(result);
-        return {saved: false, failure: gt`${{ environment: label }}: ${{ error: error instanceof Error ? error.message : String(error) }}`};
+        return {
+          saved: false,
+          failure: gt`${{ environment: label }}: ${{ error: error instanceof Error ? error.message : String(error) }}`,
+        };
       }),
     );
     const failures = outcomes.flatMap((outcome) =>

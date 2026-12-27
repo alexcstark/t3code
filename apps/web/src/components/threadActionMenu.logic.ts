@@ -1,3 +1,4 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -6,7 +7,17 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
 
+export function canConvertToBot(thread: EnvironmentThreadShell) {
+  return (
+    !thread.bot &&
+    thread.lineage.parentThreadId === null &&
+    !thread.workflowRun &&
+    thread.archivedAt == null
+  );
+}
+
 export type ThreadActionMenuId =
+  | "convert-to-bot"
   | "find"
   | "popout"
   | "new-thread-on-branch"
@@ -104,6 +115,7 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  readonly canConvertToBot?: boolean;
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -467,6 +479,9 @@ export function buildSidebarThreadMenuItems(
   const groupedItems = joinMenuGroups([
     status,
     [
+      ...(state.canConvertToBot
+        ? [{ id: "convert-to-bot" as const, label: resolve(msg("Convert to bot")), icon: "bot" }]
+        : []),
       {
         id: "rename",
         label: resolve(msg("Rename…")),
@@ -694,6 +709,9 @@ export function buildThreadActionMenuItems(
       icon: "copy",
       children: copyChildren(state.branch, resolve),
     },
+    ...(state.canConvertToBot
+      ? [{ id: "convert-to-bot" as const, label: resolve(msg("Convert to bot")), icon: "bot" }]
+      : []),
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",

@@ -605,7 +605,10 @@ function ThreadSettingsSessionProvider(
     pressModel,
     rail,
     capacityOpen,
-    selectRail: (rail: string) => { setCapacityOpen(false); setRailChoice(rail); },
+    selectRail: (rail: string) => {
+      setCapacityOpen(false);
+      setRailChoice(rail);
+    },
     setSearchQuery,
     toggleProvider,
     toggleFavorite,
@@ -1092,7 +1095,11 @@ function ThreadSettingsMainContent(props: {
   const reduceMotionEnabled = useReduceMotionEnabled();
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
-  const capacity = useProviderCapacity({environmentId:session.environmentId, currentThreadId:session.currentThreadId ?? null, providerGroups:session.providerGroups});
+  const capacity = useProviderCapacity({
+    environmentId: session.environmentId,
+    currentThreadId: session.currentThreadId ?? null,
+    providerGroups: session.providerGroups,
+  });
   const [height, setHeight] = useState(0);
   const searching = session.searchQuery.trim().length > 0;
   const pinsOptions =
@@ -1200,7 +1207,15 @@ function ThreadSettingsMainContent(props: {
               contentContainerStyle={{ paddingTop: 6, paddingBottom: pinsOptions ? 20 : 16 }}
               contentInsetAdjustmentBehavior="never"
               data={listItems}
-              ListHeaderComponent={session.capacityOpen && !searching && capacity.length > 0 ? <ProviderCapacitySection capacity={capacity} providerGroups={session.providerGroups} onSelectProvider={session.selectRail} />:null}
+              ListHeaderComponent={
+                session.capacityOpen && !searching && capacity.length > 0 ? (
+                  <ProviderCapacitySection
+                    capacity={capacity}
+                    providerGroups={session.providerGroups}
+                    onSelectProvider={session.selectRail}
+                  />
+                ) : null
+              }
               estimatedItemSize={50}
               extraData={animationsReady}
               getItemType={(item) =>

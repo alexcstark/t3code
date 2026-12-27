@@ -194,7 +194,7 @@ export function reduceCommandPaletteUiState(
     case "OpenWorkspaceFolder":
       return openWithIntent({ kind: "change-workspace-folder", target: action.target });
     case "OpenSwitchProject":
-      return openWithIntent({kind:"switch-project"});
+      return openWithIntent({ kind: "switch-project" });
     case "OpenNewThreadIn":
       return openWithIntent({ kind: "new-thread-in" });
     case "OpenChangeTheme":

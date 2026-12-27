@@ -1,6 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { CommandId, type RunId } from "@t3tools/contracts/baseSchemas";
-import { WORKING_PLAN_LIMITS, type WorkingPlan, type WorkingPlanContent, type WorkingPlanDelivery, type WorkingPlanStep } from "@t3tools/contracts/orchestrationV2";
+import {
+  WORKING_PLAN_LIMITS,
+  type WorkingPlan,
+  type WorkingPlanContent,
+  type WorkingPlanDelivery,
+  type WorkingPlanStep,
+} from "@t3tools/contracts/orchestrationV2";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -30,7 +36,12 @@ export interface WorkingPlanPanelProps {
   readonly targetRunId: RunId | null;
   readonly canEdit: boolean;
   readonly ready: boolean;
-  readonly draftThread?: Omit<Extract<OrchestrationV2Command, {type:"thread.create"}>, "commandId" | "type" | "createdBy" | "creationSource"> | undefined;
+  readonly draftThread?:
+    | Omit<
+        Extract<OrchestrationV2Command, { type: "thread.create" }>,
+        "commandId" | "type" | "createdBy" | "creationSource"
+      >
+    | undefined;
 }
 
 export function WorkingPlanPanel({
@@ -48,7 +59,9 @@ export function WorkingPlanPanel({
   const dispatch = useAtomCommand(orchestrationEnvironment.v2.workingPlanCommand, {
     reportFailure: false,
   });
-  const createThread = useAtomCommand(orchestrationEnvironment.v2.dispatchCommand, { reportFailure: false });
+  const createThread = useAtomCommand(orchestrationEnvironment.v2.dispatchCommand, {
+    reportFailure: false,
+  });
   const permitted = useAtomValue(
     orchestrationEnvironment.v2.workingPlanCommand.permissionAtom(threadRef.environmentId),
   );
@@ -69,9 +82,9 @@ export function WorkingPlanPanel({
           environmentId: target.environmentId,
           input: {
             ...draftThread,
-            type:"thread.create",
-            createdBy:"user",
-            creationSource:"web",
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
             commandId: CommandId.make(`working-plan-thread:${target.threadId}`),
           },
         });
@@ -178,9 +191,7 @@ export function WorkingPlanPanel({
           <h3 className="text-sm font-medium">
             <T>Next step</T>
           </h3>
-          <p className="text-sm text-muted-foreground">
-            {nextStep?.text ?? gt`No upcoming step`}
-          </p>
+          <p className="text-sm text-muted-foreground">{nextStep?.text ?? gt`No upcoming step`}</p>
         </section>
         <section className="space-y-2">
           <h3 className="text-sm font-medium">

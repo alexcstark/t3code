@@ -2163,15 +2163,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         };
         let inheritedPrompt: typeof systemPrompt | undefined;
         const dependencies = layerOrchestratorMcp({
-          providers: [providerSnapshot({instanceId: codexInstanceId, driver: ProviderDriverKind.make("codex"), model: "gpt-5.4"})],
+          providers: [
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ],
           adapterInstanceIds: [codexInstanceId],
           wrapThreads: (threads) => ({
             ...threads,
             hasReceipt: () => Effect.succeed(false),
             assertProviderInstanceEnabled: () => Effect.void,
             isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-            getThreadRecords: (threadId) => Effect.succeed(threadId === parentThreadId
-              ? { ...parent, thread: { ...parent.thread, systemPrompt } } : child),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? { ...parent, thread: { ...parent.thread, systemPrompt } }
+                  : child,
+              ),
             dispatch: (command) => {
               if (command.type === "thread.create") inheritedPrompt = command.systemPrompt;
               return Effect.succeed({ sequence: 1, storedEvents: [] });

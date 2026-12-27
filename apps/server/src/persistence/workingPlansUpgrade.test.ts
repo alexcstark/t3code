@@ -24,14 +24,14 @@ it.effect("preserves T4 working plans while upgrading past migration 111", () =>
       (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
       VALUES ('e', 'thread', 'thread', 0, 'thread.created', '2026-12-27', 'user', '{"projectId":"project","group":"Review"}', '{}', 2)`;
     yield* runMigrations();
-    const [row] = yield* sql<{group_id: string; replay_id: string; bot: string}>`SELECT
+    const [row] = yield* sql<{ group_id: string; replay_id: string; bot: string }>`SELECT
       json_extract(t.payload_json, '$.group.id') group_id,
       json_extract(e.payload_json, '$.group.id') replay_id,
       json_extract(t.payload_json, '$.bot.name') bot
       FROM orchestration_v2_projection_threads t JOIN orchestration_events e ON t.thread_id = e.stream_id WHERE e.event_id = 'e'`;
     assert.match(row!.group_id, /^[a-f0-9]{32}$/);
     assert.strictEqual(row!.group_id, row!.replay_id);
-    assert.strictEqual(row!.bot, 'Keeper');
+    assert.strictEqual(row!.bot, "Keeper");
     assert.deepStrictEqual(yield* runMigrations(), []);
     assert.deepStrictEqual(yield* sql`SELECT plan_json FROM orchestration_v2_working_plans`, [
       { plan_json: '{"title":"keep me"}' },
