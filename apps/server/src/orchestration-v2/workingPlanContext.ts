@@ -1,4 +1,4 @@
-import type { WorkingPlan, WorkingPlanStep } from "@t3tools/contracts";
+import type { WorkingPlan, WorkingPlanStep } from "@t3tools/contracts/orchestrationV2";
 
 const MAX_PLAN_CONTEXT_CHARS = 8_000;
 const MAX_CHANGE_SUMMARY_CHARS = 1_000;

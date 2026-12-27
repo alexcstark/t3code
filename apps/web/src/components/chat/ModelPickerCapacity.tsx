@@ -5,7 +5,8 @@ import {
   rankProviderCapacity,
   scheduleProviderCapacityExpiry,
 } from "@t3tools/client-runtime/state/provider-capacity";
-import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { GaugeIcon } from "lucide-react";
 import { useEffect, useReducer } from "react";
 
@@ -85,16 +86,14 @@ export function ModelPickerCapacity(props: {
               </span>
               <span className="shrink-0 text-xs tabular-nums">
                 {item.remainingPercent === null
-                  ? gt("Unknown")
-                  : gt("{remaining}% left", { remaining: item.remainingPercent })}
+                  ? gt`Unknown`
+                  : gt`${{ remaining: item.remainingPercent }}% left`}
               </span>
             </TooltipTrigger>
             <TooltipPopup side="left">
               {item.usageStatus}. {providerCapacityActivityLabel(item, messages)}.
               {item.provider.usageLimits
-                ? gt(" Last checked {time}.", {
-                    time: new Date(item.provider.usageLimits.checkedAt).toLocaleString(),
-                  })
+                ? gt` Last checked ${{ time: new Date(item.provider.usageLimits.checkedAt).toLocaleString() }}.`
                 : ""}
             </TooltipPopup>
           </Tooltip>

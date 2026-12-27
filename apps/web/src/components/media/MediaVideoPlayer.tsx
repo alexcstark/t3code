@@ -1,5 +1,5 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { PlayIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useState, type CSSProperties } from "react";
@@ -7,6 +7,7 @@ import { useState, type CSSProperties } from "react";
 import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
+import { focusFullscreenVideo } from "../../lib/videoFullscreenFocus";
 import { Button } from "../ui/button";
 import { OpenMediaLink } from "./OpenMediaLink";
 import { MediaActions, type MediaActionSource } from "./MediaActions";
@@ -26,6 +27,9 @@ interface MediaVideoPlayerProps {
   readonly stateClassName?: string | undefined;
   readonly style?: CSSProperties | undefined;
   readonly copyMarkdown?: string | undefined;
+  readonly onNaturalDimensions?:
+    | ((dimensions: { readonly width: number; readonly height: number }) => void)
+    | undefined;
   readonly onRetry?: (() => Promise<unknown>) | undefined;
   readonly actionsSource?: MediaActionSource | undefined;
 }
@@ -45,6 +49,7 @@ export function MediaVideoPlayer({
   stateClassName,
   style,
   copyMarkdown,
+  onNaturalDimensions,
   onRetry,
   actionsSource,
 }: MediaVideoPlayerProps) {
@@ -77,21 +82,43 @@ export function MediaVideoPlayer({
 
   // Retry and failure remount the element, so its listeners live and die with it.
   const attachVideo = (video: HTMLVideoElement) => {
+    // A thread pop-out has its own document.
+    const document = video.ownerDocument;
     const pauseWhenHidden = () => {
-      // Native fullscreen can hide the inline page while this video is still visible.
-      const fullscreen =
+      // Native fullscreen and picture-in-picture show this video while its page is hidden.
+      const shownOutsidePage =
+        document.pictureInPictureElement === video ||
         document.fullscreenElement?.contains(video) ||
         ("webkitDisplayingFullscreen" in video && video.webkitDisplayingFullscreen === true);
-      if (document.hidden && !fullscreen) video.pause();
+      if (document.hidden && !shownOutsidePage) video.pause();
+    };
+    const onFullscreenChange = () => {
+      pauseWhenHidden();
+      focusFullscreenVideo(video);
+    };
+    // Chromium's "Back to tab" leaves picture-in-picture just before the tab counts as visible.
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const pauseIfStillHidden = () => {
+      clearTimeout(leaveTimer);
+      leaveTimer = setTimeout(pauseWhenHidden, 500);
     };
     document.addEventListener("visibilitychange", pauseWhenHidden);
-    document.addEventListener("fullscreenchange", pauseWhenHidden);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
     video.addEventListener("webkitendfullscreen", pauseWhenHidden);
+    video.addEventListener("leavepictureinpicture", pauseIfStillHidden);
     return () => {
       document.removeEventListener("visibilitychange", pauseWhenHidden);
-      document.removeEventListener("fullscreenchange", pauseWhenHidden);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
       video.removeEventListener("webkitendfullscreen", pauseWhenHidden);
+      video.removeEventListener("leavepictureinpicture", pauseIfStillHidden);
+      clearTimeout(leaveTimer);
       video.pause();
+      // Pausing leaves the download open. React can reattach the ref in the same commit.
+      queueMicrotask(() => {
+        if (video.isConnected) return;
+        video.removeAttribute("src");
+        video.load();
+      });
       // A detached element's pause event never reaches onPause.
       setPlaying(false);
     };
@@ -142,7 +169,7 @@ export function MediaVideoPlayer({
         >
           <span data-thread-find-ignore className="inline-flex items-center gap-1.5">
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-            {[gt("Video unavailable"), label, unavailableDetail].filter(Boolean).join(" · ")}
+            {[gt`Video unavailable`, label, unavailableDetail].filter(Boolean).join(" · ")}
           </span>
           <span className="flex flex-wrap items-center justify-center gap-2">
             {latestSrc !== null || onRetry ? (
@@ -153,7 +180,7 @@ export function MediaVideoPlayer({
                 onClick={() => void retry()}
               >
                 <RotateCwIcon />
-                {retrying ? gt("Retrying…") : gt("Retry video")}
+                {retrying ? gt`Retrying…` : gt`Retry video`}
               </Button>
             ) : null}
             <OpenMediaLink originalUrl={originalUrl} src={latestSrc ?? src} fileName={label} />
@@ -164,7 +191,7 @@ export function MediaVideoPlayer({
           key={loadAttempt}
           ref={attachVideo}
           src={src}
-          aria-label={label || gt("Video preview")}
+          aria-label={label || gt`Video preview`}
           aria-hidden={onOpen ? true : undefined}
           autoPlay={onOpen ? false : autoPlay}
           controls={!onOpen}
@@ -178,7 +205,11 @@ export function MediaVideoPlayer({
           )}
           style={style}
           onLoadedMetadata={(event) => {
-            prepareVideoFirstFrame(event.currentTarget);
+            const video = event.currentTarget;
+            prepareVideoFirstFrame(video);
+            if (video.videoWidth > 0 && video.videoHeight > 0) {
+              onNaturalDimensions?.({ width: video.videoWidth, height: video.videoHeight });
+            }
             if (sourceRevision !== null) setPlaybackSource({ src, revision: sourceRevision });
           }}
           onPlay={() => {
@@ -196,7 +227,7 @@ export function MediaVideoPlayer({
       ) : (
         <span
           role="status"
-          aria-label={failed ? gt("Video preview unavailable") : gt("Loading video")}
+          aria-label={failed ? gt`Video preview unavailable` : gt`Loading video`}
           className={cn("block aspect-video w-full rounded-lg bg-muted/60", stateClassName)}
           style={style}
         />
@@ -204,7 +235,7 @@ export function MediaVideoPlayer({
       {onOpen ? (
         <button
           type="button"
-          aria-label={label ? gt("Play {name}", { name: label }) : gt("Play video")}
+          aria-label={label ? gt`Play ${{ name: label }}` : gt`Play video`}
           onClick={onOpen}
           className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >

@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
-import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts";
+import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { useState } from "react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { randomUUID } from "../../lib/utils";
@@ -64,19 +64,17 @@ function SystemPromptsLibrary() {
   };
 
   return (
-    <SettingsSection id="system-prompts" title={gt("System prompts")}>
+    <SettingsSection id="system-prompts" title={gt`System prompts`}>
       <SettingsRow
         serverScoped
         settingKeys={["systemPrompts"]}
-        title={gt("Saved prompts")}
+        title={gt`Saved prompts`}
         description={
           !supported
-            ? gt("Update this environment’s server to manage system prompts.")
+            ? gt`Update this environment’s server to manage system prompts.`
             : connectedEnvironments.length > 1
-              ? gt("Select one environment to manage its prompts.")
-              : gt(
-                  "Choose a prompt before sending a new thread’s first message. Editing a saved prompt affects future threads.",
-                )
+              ? gt`Select one environment to manage its prompts.`
+              : gt`Choose a prompt before sending a new thread’s first message. Editing a saved prompt affects future threads.`
         }
         control={
           <Button
@@ -147,7 +145,7 @@ function SystemPromptsLibrary() {
               <label className="grid gap-2 text-sm">
                 <T>Name</T>
                 <Input
-                  aria-label={gt("Prompt name")}
+                  aria-label={gt`Prompt name`}
                   disabled={saving}
                   value={editing.name}
                   onChange={(event) => setEditing({ ...editing, name: event.target.value })}
@@ -156,7 +154,7 @@ function SystemPromptsLibrary() {
               <label className="grid gap-2 text-sm">
                 <T>Instructions</T>
                 <Textarea
-                  aria-label={gt("System prompt instructions")}
+                  aria-label={gt`System prompt instructions`}
                   disabled={saving}
                   value={editing.content}
                   rows={12}

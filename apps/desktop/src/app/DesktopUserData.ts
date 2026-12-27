@@ -34,12 +34,16 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
     readonly userDataDirName?: string | undefined;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     // A named variant profile has no legacy location to fall back to or migrate from.
     if (input.userDataDirName !== undefined) {
       return path.join(input.appDataDirectory, input.userDataDirName);

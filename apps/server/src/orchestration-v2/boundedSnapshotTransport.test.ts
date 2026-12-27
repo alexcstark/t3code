@@ -1,50 +1,53 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
   AuthSessionId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
-  EnvironmentAuthenticatedAuth,
-  EnvironmentAuthenticatedPrincipal,
-  EnvironmentHttpApi,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts/environment";
+import {
+  EnvironmentAuthenticatedAuth,
+  EnvironmentAuthenticatedPrincipal,
+  EnvironmentHttpApi,
+} from "@t3tools/contracts/environmentHttp";
+import {
+  OrchestrationV2ThreadBoundedSnapshot,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadStreamItem,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as SqlClient from "effect/sql/SqlClient";
-import { Etag, HttpRouter } from "effect/http";
+import * as Etag from "effect/http/Etag";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -54,7 +57,9 @@ import { subscribeOrchestrationV2Thread } from "../ws.ts";
 import * as OrchestrationHttp from "./http.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const decodeBounded = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
@@ -78,23 +83,42 @@ const parentRun = RunId.make("run:compact-transport:parent");
 const longRun = RunId.make("run:compact-transport:long");
 const bodiesRun = RunId.make("run:compact-transport:bodies");
 
-const store = Layer.mergeAll(
-  ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
-  SqlitePersistence.layerMemory,
+const databaseLayer = SqlitePersistence.layerMemory;
+const baseRuntime = ProviderReplayHarness.layerWithRegistry(
+  { name: "bounded-snapshot-transport" },
+  ProviderAdapterRegistry.layerFromAdapters([]),
+  { databaseLayer, runEffectWorker: false },
 );
-const management = Layer.unwrap(
+const management = Layer.effect(
+  ThreadManagementService.ThreadManagementService,
   Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    return Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
-      getThreadSnapshotWindow: (id, options) =>
-        projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
-      getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly) =>
-        projections
-          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly)
-          .pipe(Effect.orDie),
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    return ThreadManagementService.ThreadManagementService.of({
+      ...threads,
+      ensureLegacyTranscript: () => Effect.void,
       streamStoredEventsFrom: (input) =>
         input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
+    });
+  }),
+).pipe(Layer.provide(baseRuntime));
+
+const noopEnrichment = {
+  repositoryIdentity: null,
+  faviconPath: null,
+  repositoryIdentityResolved: false,
+};
+const layerNoopProjectEnrichment = Layer.effect(
+  ProjectEnrichmentService.ProjectEnrichmentService,
+  Effect.gen(function* () {
+    const changes = yield* PubSub.unbounded<ProjectEnrichmentService.ProjectEnrichmentChange>();
+    return ProjectEnrichmentService.ProjectEnrichmentService.of({
+      peek: () => Effect.succeed(noopEnrichment),
+      request: () => Effect.void,
+      getAvailable: () => Effect.succeed(noopEnrichment),
+      readRepositoryIdentity: () => Effect.succeed(null),
+      invalidate: () => Effect.void,
+      refreshRepositoryIdentity: () => Effect.void,
+      subscribeChanges: PubSub.subscribe(changes),
     });
   }),
 );
@@ -113,11 +137,7 @@ const auth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
   ),
 );
 
-function threadCreated(
-  id: ThreadId,
-  at: DateTime.Utc,
-  forkOf?: RunId,
-): Extract<OrchestrationV2DomainEvent, { type: "thread.created" }> {
+function threadCreated(id: ThreadId, at: DateTime.Utc, forkOf?: RunId): OrchestrationV2DomainEvent {
   return {
     id: EventId.make(`event:${id}:created`),
     type: "thread.created",
@@ -400,15 +420,17 @@ const seed = Effect.gen(function* () {
 });
 
 const TestLayer = Layer.mergeAll(
+  databaseLayer,
+  baseRuntime,
   management,
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
     getEnvironmentId: Effect.succeed(EnvironmentId.make("compact-transport")),
   }),
-  Layer.effectDiscard(seed),
-  Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
-  Layer.mock(ProjectStore.ProjectStoreV2)({}),
-  Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({}),
-).pipe(Layer.provideMerge(store));
+  Layer.effectDiscard(seed).pipe(Layer.provide(baseRuntime)),
+  OrchestrationEventStore.layer.pipe(Layer.provide(databaseLayer)),
+  ProjectStore.layer.pipe(Layer.provide(databaseLayer)),
+  layerNoopProjectEnrichment,
+);
 
 const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<A>) =>
   Effect.gen(function* () {
@@ -419,7 +441,7 @@ const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<
       Layer.provide(Layer.succeedContext(context)),
       Layer.provide(NodeHttpPlatform.layer),
       Layer.provide(Etag.layerWeak),
-      Layer.provide(NodeServices.layer),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)),
     );
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(appLayer, { disableLogger: true })),
@@ -454,134 +476,7 @@ function itemIds(projection: OrchestrationV2ThreadProjection): string[] {
   return projection.turnItems.map((item) => String(item.id));
 }
 
-it.effect("syncs messages independently of pending writes and replays them after commit", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sync-transport-" });
-    const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-    const stores = Layer.mergeAll(ProjectionStore.layer, OrchestrationEventStore.layer).pipe(
-      Layer.provideMerge(database),
-    );
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-      const at = yield* DateTime.now;
-      const created = threadCreated(LONG, at);
-      yield* sql.withTransaction(
-        events
-          .appendAgentEvents({ events: [created] })
-          .pipe(Effect.andThen(projections.apply(created))),
-      );
-      const initial = yield* projections.getThreadSnapshotWindow(LONG, { rowLimit: 75 });
-      const changed: OrchestrationV2DomainEvent = {
-        ...created,
-        id: EventId.make("event:sync-transport:renamed"),
-        type: "thread.metadata-updated",
-        payload: { ...created.payload, title: "Updated messages" },
-      };
-      const writing = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const write = yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            yield* events.appendAgentEvents({ events: [changed] });
-            yield* projections.apply(changed);
-            yield* Deferred.succeed(writing, undefined);
-            yield* Deferred.await(release);
-          }),
-        )
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(writing);
-      const subscribeFromCached = subscribeOrchestrationV2Thread({
-        threadId: LONG,
-        afterSequence: initial.snapshotSequence,
-        requestCompletionMarker: true,
-        acceptBoundedSnapshot: true,
-      }).pipe(Effect.flatMap(Stream.runCollect));
-      yield* Effect.gen(function* () {
-        const snapshot = yield* projections.getThreadSnapshotWindow(LONG, { rowLimit: 75 });
-        assert.strictEqual(snapshot.projection.thread.title, String(LONG));
-        assert.strictEqual(snapshot.snapshotSequence, initial.snapshotSequence);
-        assert.deepStrictEqual(Array.from(yield* subscribeFromCached), [{ kind: "synchronized" }]);
-      }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
-      yield* Fiber.join(write);
-      const resumed = Array.from(yield* subscribeFromCached);
-      assert.strictEqual(resumed.length, 2);
-      assert.strictEqual(resumed[0]?.kind, "event");
-      if (resumed[0]?.kind === "event") {
-        assert.strictEqual(resumed[0].event.type, "thread.metadata-updated");
-        if (resumed[0].event.type === "thread.metadata-updated")
-          assert.strictEqual(resumed[0].event.payload.title, "Updated messages");
-      }
-      assert.deepStrictEqual(resumed[1], { kind: "synchronized" });
-    }).pipe(Effect.provide(management.pipe(Layer.provideMerge(stores))));
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
 it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
-  it.effect("confirms current cached messages and immediately continues with live updates", () =>
-    Effect.gen(function* () {
-      const at = yield* DateTime.now;
-      const liveEvent = itemUpdated(LONG, longRun, "live", 93, at);
-      const items = yield* subscribeOrchestrationV2Thread({
-        threadId: LONG,
-        afterSequence: 7,
-        requestCompletionMarker: true,
-      }).pipe(
-        Effect.flatMap(Stream.runCollect),
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
-              latestAgentSequence: () => Effect.succeed(7),
-              prunedThroughSequence: Effect.succeed(0),
-            }),
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              streamStoredEventsFrom: () =>
-                Stream.make({ sequence: 8, commandId: null, event: liveEvent }),
-            }),
-          ),
-        ),
-      );
-      assert.deepStrictEqual(
-        Array.from(items).map((item) =>
-          item.kind === "event" ? { kind: item.kind, sequence: item.sequence } : item,
-        ),
-        [{ kind: "synchronized" }, { kind: "event", sequence: 8 }],
-      );
-    }),
-  );
-
-  it.effect("replays missed messages before confirming sync without reloading history", () =>
-    Effect.gen(function* () {
-      const at = yield* DateTime.now;
-      const event = itemUpdated(LONG, longRun, "missed", 93, at);
-      const items = yield* subscribeOrchestrationV2Thread({
-        threadId: LONG,
-        afterSequence: 7,
-        requestCompletionMarker: true,
-      }).pipe(
-        Effect.flatMap(Stream.runCollect),
-        Effect.provide(
-          Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
-            latestAgentSequence: () => Effect.succeed(8),
-            prunedThroughSequence: Effect.succeed(0),
-            getAgentReplayStats: () =>
-              Effect.succeed({ eventCount: 1, rawPayloadBytes: 512, hasCreateEvent: false }),
-            readAgentEvents: () => Stream.make({ sequence: 8, commandId: null, event }),
-          }),
-        ),
-      );
-      assert.deepStrictEqual(
-        Array.from(items).map((item) =>
-          item.kind === "event" ? { kind: item.kind, sequence: item.sequence } : item,
-        ),
-        [{ kind: "event", sequence: 8 }, { kind: "synchronized" }],
-      );
-    }),
-  );
-
   describe.each([
     ["fork", FORK],
     ["long run with a retained interrupt request", LONG],

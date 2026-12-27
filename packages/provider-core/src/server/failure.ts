@@ -1,18 +1,25 @@
+import { graphemePrefix } from "@t3tools/shared/graphemes";
+
 import type {
   NodeId,
-  OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderFailureClass,
-  OrchestrationV2ProviderRetry,
-  OrchestrationV2TurnItem,
-  ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  GoogleAccountVerificationUrl,
+  ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+  type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2ProviderRetry,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
@@ -33,16 +40,6 @@ export class ContextHandoffBackgroundWorkError extends Schema.TaggedError<Contex
 ) {
   override get message() {
     return "The target provider still has background work running. Wait for it to finish or stop it before retrying the handoff.";
-  }
-}
-
-/** The host confirmed that memory pressure stopped the provider's process scope. */
-export class ProviderOutOfMemoryError extends Schema.TaggedError<ProviderOutOfMemoryError>()(
-  "ProviderOutOfMemoryError",
-  { cause: Schema.Defect() },
-) {
-  override get message() {
-    return "Killed: out of memory.";
   }
 }
 
@@ -83,26 +80,50 @@ const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
 /**
  * What to do after a provider CLI exits on its own. Only recognises the
- * output; the output itself stays out of the message.
+ * output; the output itself stays out of the message. `reason` is what the CLI
+ * said through its protocol, if anything.
  */
-export function providerProcessExitGuidance(output: unknown): string {
+export function providerProcessExitGuidance(output: unknown, reason?: string): string {
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow T3 Code under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
-    : "Check the server logs for the provider's output, then retry the turn.";
+    : (reason ?? "Check the server logs for the provider's output, then retry the turn.");
 }
 
 // codex_protocol::protocol::validate_thread_goal_objective
 const CODEX_GOAL_VALIDATION_MESSAGE =
   /^goal objective must (?:not be empty|be at most \d{1,6} characters)$/u;
 
+// OpenCode's /goal command rejecting an objective longer than it accepts.
+const OPENCODE_GOAL_LENGTH_REJECTION =
+  /^A goal objective is limited to \d{1,6} characters \(got \d{1,9}\)\.$/u;
+
 // codex_config::ConstraintError::InvalidValue for a managed requirements.toml or cloud policy.
 const CODEX_ACCESS_REQUIREMENT_REJECTION =
-  /invalid value for `(approval_policy|sandbox_mode)`: `([A-Za-z]{1,32})` is not in the allowed set /u;
+  /invalid value for `(approval_policy|sandbox_mode)`: `([A-Za-z]{1,32})(?:\([^`]{0,512}\)| \{[^`]{0,512}\})?` is not in the allowed set /u;
+
+// Codex 0.177+ checks access against managed `allowed_permission_profiles` instead.
+const CODEX_PERMISSION_PROFILE_REJECTION =
+  /managed requirements do not allow `(:?[A-Za-z][\w-]{0,63})`/u;
+
+// ACP has no error code for an agent that refuses client MCP servers, only its wording:
+// "mcpServers declarations are not supported", "does not support per-session MCP servers".
+const ACP_MCP_SERVERS_REFUSAL =
+  /\bmcp ?servers(?: \w+){0,3} (?:is|are) not supported\b|\bnot support(?: [\w-]+){0,3} mcp ?servers\b/iu;
 
 const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
 };
+
+/**
+ * Failure codes of a provider process that ended by itself. The Claude SDK names the first two;
+ * `makeProviderFailure` gives the last to an ACP or Codex process exit that has no code.
+ */
+export const PROVIDER_PROCESS_EXIT_CODES: ReadonlySet<string> = new Set([
+  "process_killed_by_signal",
+  "process_exited_nonzero",
+  "process_exited",
+]);
 
 /**
  * Walks a cause chain for curated text without reading arbitrary provider
@@ -111,8 +132,8 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
  */
 function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
-  readonly code?: string;
   readonly category: string | undefined;
+  readonly code?: string;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
@@ -133,30 +154,21 @@ function curatedCauseMessages(cause: unknown): {
       if (typeof cause !== "object") break;
       const tag = (cause as Record<string, unknown>)._tag;
       switch (tag) {
-        case "ProviderOutOfMemoryError":
-          return { known: "Killed: out of memory.", category: categoryMessage(), code: "oom_kill" };
-        case "CodexAppServerInputStreamEndedError":
-          return {
-            known: "Codex process exited. Retry the turn to start a new session.",
-            category: categoryMessage(),
-          };
-        case "CodexAppServerTransportError":
-          if ((cause as Record<string, unknown>).operation === "read-process-exit-status") {
-            return {
-              known: "Codex process exited. Retry the turn to start a new session.",
-              category: categoryMessage(),
-            };
-          }
-          break;
         case "ContextHandoffBudgetError":
           return { known: new ContextHandoffBudgetError().message, category: categoryMessage() };
         case "ContextHandoffBackgroundWorkError":
           return {
             known: new ContextHandoffBackgroundWorkError().message,
             category: categoryMessage(),
+            code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+          };
+        case "ClaudeBackgroundWorkBlocksQueryReplacementError":
+          return {
+            known: stringField(cause, "message"),
+            category: categoryMessage(),
+            code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
           };
         case "AcpModelSelectionError":
-        case "ClaudeBackgroundWorkBlocksQueryReplacementError":
         case "ClaudeAppendSystemPromptFileError":
         case "ClaudeAppendSystemPromptMissingValueError":
         case "ClaudeSettingsLaunchArgError":
@@ -165,6 +177,8 @@ function curatedCauseMessages(cause: unknown): {
         case "ClaudeCodeStartupExitError":
         case "ClaudeConversationNotFoundError":
         case "CursorModelUnavailableError":
+        case "CursorSandboxUnavailableError":
+        case "CopilotSdkError":
         case "CodexGoalObjectiveTooLongError":
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
@@ -191,6 +205,31 @@ function curatedCauseMessages(cause: unknown): {
               category: categoryMessage(),
             };
           }
+          const profile =
+            rejection === undefined ? null : CODEX_PERMISSION_PROFILE_REJECTION.exec(rejection);
+          if (profile !== null) {
+            return {
+              known: `Codex's managed requirements do not allow the \`${profile[1]}\` permission profile, which this thread's access mode uses. Switch the thread to an access mode the policy allows.`,
+              category: categoryMessage(),
+            };
+          }
+          break;
+        }
+        case "CommandExecutionError": {
+          // Only OpenCode's fixed-shape goal text is shown; other command output stays hidden.
+          const rejection = stringField(cause, "message");
+          if ((cause as Record<string, unknown>).command !== "goal" || rejection === undefined) {
+            break;
+          }
+          if (OPENCODE_GOAL_LENGTH_REJECTION.test(rejection)) {
+            return {
+              known: `OpenCode rejected the goal: ${rejection} Shorten it and send /goal again.`,
+              category: categoryMessage(),
+            };
+          }
+          if (rejection === "No paused goal to resume.") {
+            return { known: "OpenCode has no paused goal to resume.", category: categoryMessage() };
+          }
           break;
         }
         case "AcpProcessExitedError":
@@ -201,16 +240,48 @@ function curatedCauseMessages(cause: unknown): {
           return {
             known: `${stage}. ${guidance}`,
             category: categoryMessage(),
+            code: "process_exited",
           };
         }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
-        case "AcpRequestError":
-          if ((cause as Record<string, unknown>).code !== -32000) break;
+        case "AcpRequestError": {
+          const request = cause as Record<string, unknown>;
+          if (
+            (request.code === -32602 || request.code === -32603) &&
+            (request.method === "session/new" ||
+              request.method === "session/load" ||
+              request.method === "session/resume" ||
+              request.method === "session/fork")
+          ) {
+            // The server name and diagnostic can contain private configuration.
+            // Recognize the failure without echoing either into the thread.
+            const details = stringField(request.data, "details");
+            if (request.code === -32603 && details && /^MCP .+ initialize failed:/u.test(details)) {
+              return {
+                known:
+                  "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+                category: categoryMessage(),
+              };
+            }
+            if (
+              [stringField(cause, "errorMessage"), details].some(
+                (text) => text !== undefined && ACP_MCP_SERVERS_REFUSAL.test(text),
+              )
+            ) {
+              return {
+                known:
+                  "This agent does not accept the MCP servers T3 Code sends, so T3 Code cannot open a session with it. The agent has to add support for them.",
+                category: categoryMessage(),
+              };
+            }
+          }
+          if (request.code !== -32000) break;
           return {
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
           };
+        }
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:
@@ -259,7 +330,10 @@ export function knownProviderFailureMessage(cause: unknown): string | undefined 
   return curatedCauseMessages(cause).known;
 }
 
-function stringField(value: unknown, key: "message" | "code"): string | undefined {
+function stringField(
+  value: unknown,
+  key: "message" | "errorMessage" | "code" | "details",
+): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];
@@ -319,33 +393,38 @@ function redactProviderFailureText(value: string): string {
 function boundedText(value: string, maxLength: number): string {
   const redacted = redactProviderFailureText(value);
   if (redacted.length <= maxLength) return redacted;
-  let end = Math.max(0, maxLength - 1);
-  const finalCodeUnit = redacted.charCodeAt(end - 1);
-  if (finalCodeUnit >= 0xd800 && finalCodeUnit <= 0xdbff) {
-    end -= 1;
-  }
-  return `${redacted.slice(0, end)}…`;
+  return `${graphemePrefix(redacted, maxLength - 1)}…`;
 }
+
+const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
 
 export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
+  /** Names the CLI that wrote `message`, so its words don't read as T3's. */
+  readonly quotedFrom?: string | undefined;
   readonly code?: string | null | undefined;
   readonly class?: OrchestrationV2ProviderFailureClass;
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
+  readonly verificationUrl?: unknown;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const quoted =
+    input.quotedFrom !== undefined && input.message?.trim()
+      ? `${input.quotedFrom}: ${input.message.trim()}`
+      : input.message;
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
+    : (quoted ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  const rawCode = input.code ?? curated.code ?? stringField(input.cause, "code") ?? null;
+  const rawCode = input.code ?? stringField(input.cause, "code") ?? curated.code ?? null;
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
+  const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
     class: input.class ?? "unknown",
@@ -357,6 +436,7 @@ export function makeProviderFailure(input: {
     Number.isFinite(Date.parse(input.resetAt))
       ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }
       : {}),
+    ...(verificationUrl === undefined ? {} : { verificationUrl }),
   };
 }
 
@@ -402,9 +482,10 @@ export function makeProviderFailureTurnItem(input: {
 }
 
 /**
- * Longest a turn may stay in provider retries before the adapter stops it as
- * failed. Codex waits for the network without limit and a hung Claude request
- * can take many minutes per attempt, so counting attempts alone never ends them.
+ * Longest a provider retry may run before the adapter fails the turn. Codex and
+ * OpenCode 2 count the whole retry window; Claude counts silence since the latest
+ * attempt, since a hung request can take minutes per attempt and its CLI bounds
+ * quick failures.
  */
 export const PROVIDER_RETRY_BUDGET_MS = 10 * 60 * 1000;
 

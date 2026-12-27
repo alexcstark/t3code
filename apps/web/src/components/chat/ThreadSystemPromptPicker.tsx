@@ -1,9 +1,6 @@
 import { T, useGT } from "gt-react";
-import {
-  DEFAULT_SYSTEM_PROMPT_CONTENT,
-  type EnvironmentId,
-  type SystemPrompt,
-} from "@t3tools/contracts";
+import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts/systemPrompts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -54,8 +51,8 @@ export function ThreadSystemPromptPicker({
             }
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("System prompt")}>
-            <SelectValue>{selected?.name ?? gt("T3 default")}</SelectValue>
+          <SelectTrigger size="sm" aria-label={gt`System prompt`}>
+            <SelectValue>{selected?.name ?? gt`T3 default`}</SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
             <SelectItem value="">
@@ -69,7 +66,7 @@ export function ThreadSystemPromptPicker({
           </SelectPopup>
         </Select>
       ) : (
-        <span>{selected?.name ?? gt("T3 default")}</span>
+        <span>{selected?.name ?? gt`T3 default`}</span>
       )}
       <Button size="xs" variant="ghost" onClick={() => setViewing(true)}>
         <T>View</T>
@@ -86,11 +83,11 @@ export function ThreadSystemPromptPicker({
       <Dialog open={viewing} onOpenChange={setViewing}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{selected?.name ?? gt("T3 default")}</DialogTitle>
+            <DialogTitle>{selected?.name ?? gt`T3 default`}</DialogTitle>
             <DialogDescription>
               {onChange
-                ? gt("Instructions for this new thread.")
-                : gt("Instructions saved when this thread started.")}
+                ? gt`Instructions for this new thread.`
+                : gt`Instructions saved when this thread started.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>

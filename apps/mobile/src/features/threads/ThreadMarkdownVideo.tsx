@@ -19,6 +19,7 @@ export function ThreadMarkdownVideo(props: {
   readonly thumbnailVisible?: boolean;
   readonly onPlaybackStart?: () => void;
   readonly borderRadius?: number;
+  readonly loneMaxWidth?: number;
 }) {
   const gt = useGT();
   const { source } = props;
@@ -51,11 +52,12 @@ export function ThreadMarkdownVideo(props: {
       unavailable={"resource" in source && asset._tag === "Failure"}
       unavailableDetail={
         asset._tag === "Failure" && asset.reason === "missing-file-access"
-          ? gt("This connection cannot read host files. Pair again with a new link to view it.")
+          ? gt`This connection cannot read host files. Pair again with a new link to view it.`
           : undefined
       }
       actionsSource={source.actionsSource}
       borderRadius={props.borderRadius}
+      loneMaxWidth={props.loneMaxWidth}
     />
   );
 }

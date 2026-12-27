@@ -1,4 +1,4 @@
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@t3tools/contracts";
+import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@t3tools/contracts/orchestrationV2";
 import { useGT } from "gt-react";
 import { cn } from "~/lib/utils";
 import { Input } from "../ui/input";
@@ -69,7 +69,7 @@ export function BotFields({
           <button
             key={color}
             type="button"
-            aria-label={gt("Avatar {n}", { n: i + 1 })}
+            aria-label={gt`Avatar ${{ n: i + 1 }}`}
             aria-pressed={avatar === i}
             className={cn(
               "grid size-11 place-items-center rounded-xl border hover:bg-accent",
@@ -82,17 +82,17 @@ export function BotFields({
         ))}
       </div>
       <label className="grid gap-1.5 text-sm">
-        {gt("Name")}
+        {gt`Name`}
         <Input value={name} onChange={(e) => onName(e.target.value)} maxLength={100} required />
       </label>
       <label className="grid gap-1.5 text-sm">
-        {gt("Instructions")}
+        {gt`Instructions`}
         <Textarea
           value={instructions}
           rows={4}
           maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
           onChange={(e) => onInstructions(e.target.value)}
-          placeholder={gt("What should this bot take care of?")}
+          placeholder={gt`What should this bot take care of?`}
         />
       </label>
     </>

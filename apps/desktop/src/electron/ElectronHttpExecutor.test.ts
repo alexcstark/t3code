@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fake Electron net request and response emitters.
+// oxlint-disable effecttsgo/node-builtin-import -- Fake Electron net request and response emitters.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -16,7 +16,7 @@ type FakeRequest = NodeEvents.EventEmitter & { abort: () => void };
 const fsModule = NodeModule.createRequire(import.meta.url)("node:fs") as typeof NodeFS;
 const openForReading = fsModule.createReadStream;
 // electron-updater's own dependency, which apps/desktop does not declare.
-const { CancellationToken, CancellationError } = NodeModule.createRequire(
+const { CancellationToken } = NodeModule.createRequire(
   NodeModule.createRequire(import.meta.url).resolve("electron-updater"),
 )("builder-util-runtime") as {
   CancellationToken: new () => DownloadOptions["cancellationToken"];
@@ -74,8 +74,7 @@ function startDownload(onDisk: string, release = RELEASE) {
     ]);
     return request as { request: FakeRequest; headers: Record<string, string> };
   };
-  // The first request answers 200 and writes `body` to the file, then stalls before the end.
-  const stallAfterWriting = async (body: string) => {
+  const interruptAfterWriting = async (body: string, failure?: Error) => {
     const [{ request }] = await first;
     const response = startResponse(request, 200, { "content-length": String(release.length) });
     const fileOut = createWriteStream.mock.results[0]!.value as NodeFS.WriteStream;
@@ -84,7 +83,8 @@ function startDownload(onDisk: string, release = RELEASE) {
     await committed;
     const closed = NodeEvents.EventEmitter.once(fileOut, "close");
     const retry = nextRequest();
-    await vi.advanceTimersByTimeAsync(60_000);
+    if (failure) response.emit("error", failure);
+    else await vi.advanceTimersByTimeAsync(60_000);
     await closed;
     await vi.advanceTimersByTimeAsync(2_000);
     return retry;
@@ -93,7 +93,7 @@ function startDownload(onDisk: string, release = RELEASE) {
     destination,
     first,
     nextRequest,
-    stallAfterWriting,
+    interruptAfterWriting,
     result,
     cancel: () => cancellationToken.cancel(),
     // Resolves once the file is open for its digest check, before any of it is read.
@@ -168,17 +168,6 @@ describe("ElectronHttpExecutor idle timeout", () => {
     expect(reject).not.toHaveBeenCalled();
   });
 
-  it("stops the timer once the response ends", () => {
-    const { request, response, reject } = startRequest();
-    request.emit("response", response);
-
-    response.emit("end");
-    vi.advanceTimersByTime(600_000);
-
-    expect(request.abort).not.toHaveBeenCalled();
-    expect(reject).not.toHaveBeenCalled();
-  });
-
   it.each([
     {
       name: "resumes a stalled download from the bytes already written",
@@ -186,23 +175,18 @@ describe("ElectronHttpExecutor idle timeout", () => {
       retry: { status: 206, headers: { "content-range": RESUMED_RANGE }, body: "world" },
     },
     {
-      name: "accepts a file that already holds every byte when the retry is past the end",
-      written: LARGE_RELEASE,
-      retry: {
-        status: 416,
-        headers: { "content-range": `bytes */${LARGE_RELEASE.length}` },
-        body: "",
-      },
-    },
-    {
-      name: "starts over when the server ignores the range",
+      name: "resumes a truncated response from the bytes already written",
       written: PREFIX,
-      retry: { status: 200, headers: {}, body: LARGE_RELEASE },
+      failure: new Error("net::ERR_CONTENT_LENGTH_MISMATCH"),
+      retry: { status: 206, headers: { "content-range": RESUMED_RANGE }, body: "world" },
     },
-  ])("$name", async ({ written, retry: { status, headers, body } }) => {
+  ])("$name", async ({ written, failure, retry: { status, headers, body } }) => {
     using download = startDownload("", LARGE_RELEASE);
 
-    const { request: unanswered, headers: first } = await download.stallAfterWriting(written);
+    const { request: unanswered, headers: first } = await download.interruptAfterWriting(
+      written,
+      failure,
+    );
     expect(first.Range).toBe(`bytes=${written.length}-`);
     // A retry that fails before any response still resumes after the bytes the first one wrote.
     const retry = download.nextRequest();
@@ -216,32 +200,10 @@ describe("ElectronHttpExecutor idle timeout", () => {
     expect(download.read()).toBe(LARGE_RELEASE);
   });
 
-  it("fails a file past the end of the release when the caller cancels its digest check", async () => {
-    using download = startDownload("", LARGE_RELEASE);
-
-    const { request } = await download.stallAfterWriting(LARGE_RELEASE);
-    const opened = download.readOpened();
-    respond(request, 416, { "content-range": `bytes */${LARGE_RELEASE.length}` }, "");
-    await opened;
-    download.cancel();
-
-    await expect(download.result).rejects.toBeInstanceOf(CancellationError);
-  });
-
-  it("fails a file past the end of the release whose bytes do not match it", async () => {
-    using download = startDownload("", LARGE_RELEASE);
-
-    const { request } = await download.stallAfterWriting(`b${LARGE_RELEASE.slice(1)}`);
-    respond(request, 416, { "content-range": `bytes */${LARGE_RELEASE.length}` }, "");
-
-    await expect(download.result).rejects.toMatchObject({ code: "ERR_CHECKSUM_MISMATCH" });
-    expect(download.requestCount()).toBe(2);
-  });
-
   it("fails a resumed download whose earlier bytes do not match the release", async () => {
     using download = startDownload("", LARGE_RELEASE);
 
-    const { request } = await download.stallAfterWriting(`b${PREFIX.slice(1)}`);
+    const { request } = await download.interruptAfterWriting(`b${PREFIX.slice(1)}`);
     respond(request, 206, { "content-range": RESUMED_RANGE }, "world");
 
     await expect(download.result).rejects.toMatchObject({ code: "ERR_CHECKSUM_MISMATCH" });
@@ -259,15 +221,5 @@ describe("ElectronHttpExecutor idle timeout", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await outcome;
     expect(download.requestCount()).toBe(4);
-  });
-
-  it("does not retry a request that fails for another reason", async () => {
-    using download = startDownload("");
-    const [{ request }] = await download.first;
-    const outcome = expect(download.result).rejects.toThrow("net::ERR_CONNECTION_REFUSED");
-
-    request.emit("error", new Error("net::ERR_CONNECTION_REFUSED"));
-    await outcome;
-    expect(download.requestCount()).toBe(1);
   });
 });

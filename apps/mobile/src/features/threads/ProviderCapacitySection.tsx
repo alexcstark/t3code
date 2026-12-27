@@ -6,14 +6,14 @@ import {
   scheduleProviderCapacityExpiry,
   type ProviderCapacity,
 } from "@t3tools/client-runtime/state/provider-capacity";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useReducer } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { ProviderGroup } from "../../lib/modelOptions";
 import { providerCapacityEnvironmentsAtom } from "../../state/providerCapacity";
-import { ChoiceRow } from "./ThreadSettingsRows";
+import { ListChoiceRow as ChoiceRow } from "../../components/ui/ListChoiceRow";
 
 const NO_CAPACITY: readonly ProviderCapacity[] = [];
 
@@ -84,7 +84,7 @@ export function ProviderCapacitySection(props: {
             }
             description={`${item.usageStatus} · ${providerCapacityActivityLabel(item, messages)}`}
             selected={false}
-            isLast={index === props.capacity.length - 1}
+            separated={index > 0}
             onPress={() => props.onSelectProvider(item.provider.instanceId)}
           />
         ))}

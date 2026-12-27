@@ -6,24 +6,25 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useGT } from "gt-react";
 import { ChevronDown, ChevronRight, CircleDashed, Plus } from "lucide-react";
 import { useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
-import { cn, newThreadId } from "~/lib/utils";
-import { providerInstanceEntriesFor } from "~/providerInstances";
+import { cn, newThreadId, randomUUID } from "~/lib/utils";
+import { useManagedPolicy } from "~/state/managedPolicy";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { CommandId } from "@t3tools/contracts/baseSchemas";
 import { serverEnvironment, EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { hasUnseenCompletion } from "../Sidebar.logic";
-import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -54,22 +55,22 @@ function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
     return (
       <span className="flex items-center gap-1.5 text-warning-foreground">
         <span className="hidden size-1.5 rounded-full bg-current @3xs/bots:block" />
-        {gt("Needs you")}
+        {gt`Needs you`}
       </span>
     );
   if (isThreadWorking(thread))
     return (
       <span className="flex items-center gap-1 text-info-foreground">
         <CircleDashed size={13} />
-        {gt("Working")}
+        {gt`Working`}
       </span>
     );
-  if (thread.bot?.paused) return gt("Paused");
+  if (thread.bot?.paused) return gt`Paused`;
   if (thread.latestRun?.status === "failed")
-    return <span className="text-destructive">{gt("Failed")}</span>;
+    return <span className="text-destructive">{gt`Failed`}</span>;
   if (hasUnseenCompletion(thread))
-    return <span className="size-2 rounded-full bg-primary" role="img" aria-label={gt("Unread")} />;
-  return gt("Idle");
+    return <span className="size-2 rounded-full bg-primary" role="img" aria-label={gt`Unread`} />;
+  return gt`Idle`;
 }
 
 export function BotList({
@@ -92,7 +93,7 @@ export function BotList({
   return (
     <section
       className="@container/bots mb-2 shrink-0 border-b border-sidebar-border pb-2"
-      aria-label={gt("Bots")}
+      aria-label={gt`Bots`}
     >
       <div className="mb-1 flex items-center justify-between px-1.5 text-xs text-sidebar-muted-foreground">
         <button
@@ -101,15 +102,15 @@ export function BotList({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {gt("Bots")}
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {gt`Bots`}
           {open ? null : <span>{bots.length}</span>}
         </button>
         {canCreate ? (
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("New bot")}
-            title={gt("New bot")}
+            aria-label={gt`New bot`}
+            title={gt`New bot`}
             onClick={onNew}
           >
             <Plus />
@@ -165,7 +166,7 @@ export function BotList({
           onClick={onNew}
         >
           <BotAvatar index={1} size={21} />
-          {gt("Create a bot")}
+          {gt`Create a bot`}
         </button>
       ) : null}
     </section>
@@ -203,7 +204,9 @@ export function BotSetup({
   const [busy, setBusy] = useState(false);
   const [id] = useState(newThreadId);
   const permitted = useEnvironmentScope(environmentId ?? null, AuthOrchestrationOperateScope);
-  const create = useOrchestrationCommand(threadEnvironment.create);
+  const create = useAtomCommand(orchestrationEnvironment.v2.dispatchCommand, {
+    reportFailure: false,
+  });
   const succeeded = useBotResult();
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const label = (p: EnvironmentProject) =>
@@ -239,11 +242,11 @@ export function BotSetup({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{thread ? gt("Convert to bot") : gt("New bot")}</DialogTitle>
+          <DialogTitle>{thread ? gt`Convert to bot` : gt`New bot`}</DialogTitle>
           <DialogDescription>
             {thread
-              ? gt("Keep this conversation and give it a lasting role.")
-              : gt("Start a persistent thread with its own instructions, memory, and routines.")}
+              ? gt`Keep this conversation and give it a lasting role.`
+              : gt`Start a persistent thread with its own instructions, memory, and routines.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -256,10 +259,10 @@ export function BotSetup({
             />
             {!thread ? (
               <div className="grid gap-1.5 text-sm">
-                {gt("Project")}
+                {gt`Project`}
                 <Select value={project ? projectKey(project) : null} onValueChange={setChoice}>
-                  <SelectTrigger aria-label={gt("Project")}>
-                    <SelectValue>{project ? label(project) : gt("Select a project")}</SelectValue>
+                  <SelectTrigger aria-label={gt`Project`}>
+                    <SelectValue>{project ? label(project) : gt`Select a project`}</SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {projects.map((p) => (
@@ -275,11 +278,11 @@ export function BotSetup({
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           {thread ? (
             <Button disabled={disabled} onClick={() => void convert()}>
-              {gt("Convert to bot")}
+              {gt`Convert to bot`}
             </Button>
           ) : project && environmentId ? (
             <CreateBotButton
@@ -290,6 +293,10 @@ export function BotSetup({
                 const result = await create({
                   environmentId,
                   input: {
+                    type: "thread.create",
+                    commandId: CommandId.make(randomUUID()),
+                    createdBy: "user",
+                    creationSource: "web",
                     threadId: target,
                     projectId: project.id,
                     title: name.trim(),
@@ -326,16 +333,13 @@ function CreateBotButton({
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(project.environmentId)) ??
     EMPTY_SERVER_PROVIDERS;
-  const selection = scheduledTaskDefaultModel(
-    settings,
-    project,
-    providerInstanceEntriesFor(providers, settings, project.id),
-  );
+  const managedPolicy = useManagedPolicy(project.environmentId);
+  const selection = scheduledTaskDefaultModel({ settings, providers, managedPolicy }, project);
   return selection ? (
     <Button disabled={disabled} onClick={() => void onCreate(selection)}>
-      {gt("Create bot")}
+      {gt`Create bot`}
     </Button>
   ) : (
-    <p className="text-xs text-muted-foreground">{gt("Connect a provider to create a bot.")}</p>
+    <p className="text-xs text-muted-foreground">{gt`Connect a provider to create a bot.`}</p>
   );
 }

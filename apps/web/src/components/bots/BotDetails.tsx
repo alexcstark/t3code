@@ -3,14 +3,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure, ThreadStructureThread } from "@t3tools/client-runtime/state/models";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   BOT_MEMORY_LIMIT,
   BOT_MEMORY_MAX_LENGTH,
-  type EnvironmentId,
-  type ScheduledTask,
   type ThreadBotProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { useGT, useMessages, useLocale } from "gt-react";
 import {
   Maximize2,
@@ -111,19 +111,17 @@ function BotEditor({
         <DialogHeader>
           <DialogTitle>
             {removing
-              ? gt("Convert to regular thread?")
+              ? gt`Convert to regular thread?`
               : field === "profile"
-                ? gt("Edit bot")
+                ? gt`Edit bot`
                 : old
-                  ? gt("Edit memory")
-                  : gt("Add memory")}
+                  ? gt`Edit memory`
+                  : gt`Add memory`}
           </DialogTitle>
           <DialogDescription>
             {removing
-              ? gt(
-                  "The thread keeps its history and scheduled tasks. Bot instructions and memory will be removed. Paused routines may run again.",
-                )
-              : gt("Changes apply to future messages and routines on this machine.")}
+              ? gt`The thread keeps its history and scheduled tasks. Bot instructions and memory will be removed. Paused routines may run again.`
+              : gt`Changes apply to future messages and routines on this machine.`}
           </DialogDescription>
         </DialogHeader>
         {removing ? null : (
@@ -144,15 +142,15 @@ function BotEditor({
                       disabled={busy}
                       onClick={() => setRemoving(true)}
                     >
-                      {gt("Convert to regular thread")}
+                      {gt`Convert to regular thread`}
                     </Button>
                   </div>
                 </>
               ) : (
                 <Textarea
-                  aria-label={gt("Memory")}
+                  aria-label={gt`Memory`}
                   value={value}
-                  placeholder={gt("What should this bot remember?")}
+                  placeholder={gt`What should this bot remember?`}
                   maxLength={BOT_MEMORY_MAX_LENGTH}
                   rows={5}
                   onChange={(e) => setValue(e.target.value)}
@@ -164,11 +162,11 @@ function BotEditor({
         <DialogFooter>
           {old ? (
             <Button disabled={busy} variant="ghost-destructive" onClick={() => submit(true)}>
-              {gt("Delete memory")}
+              {gt`Delete memory`}
             </Button>
           ) : null}
           <Button disabled={busy} variant="ghost" onClick={close}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button
             disabled={
@@ -182,7 +180,7 @@ function BotEditor({
             variant={removing ? "destructive" : "default"}
             onClick={() => submit()}
           >
-            {removing ? gt("Convert to regular thread") : gt("Save")}
+            {removing ? gt`Convert to regular thread` : gt`Save`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -216,13 +214,13 @@ function Routines({
     <section className="space-y-3 px-4 py-3.5">
       <div className="flex items-center gap-2 text-sm font-medium">
         <Clock3 size={15} className="text-muted-foreground" />
-        {gt("Routines")}
+        {gt`Routines`}
         <span className="flex-1 text-xs text-muted-foreground">{tasks.length}</span>
         {canEdit ? (
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Add routine")}
+            aria-label={gt`Add routine`}
             onClick={() => setEditor(null)}
           >
             <Plus />
@@ -231,7 +229,7 @@ function Routines({
       </div>
       {query.error ? <p className="text-xs text-destructive">{query.error}</p> : null}
       {query.data && tasks.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{gt("No routines yet.")}</p>
+        <p className="text-xs text-muted-foreground">{gt`No routines yet.`}</p>
       ) : null}
       {tasks.map((task) => (
         <div className="flex items-center gap-2" key={task.id}>
@@ -255,14 +253,14 @@ function Routines({
             {task.blockedByPolicy ? (
               <span className="text-xs text-destructive">{task.blockedByPolicy}</span>
             ) : task.lastRunStatus === "failed" ? (
-              <span className="text-xs text-destructive">{task.lastRunError || gt("Failed")}</span>
+              <span className="text-xs text-destructive">{task.lastRunError || gt`Failed`}</span>
             ) : null}
           </button>
           {task.schedule.type !== "webhook" && canOperate ? (
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Run {title} now", { title: task.title })}
+              aria-label={gt`Run ${{ title: task.title }} now`}
               onClick={() => void runNow(task)}
               disabled={
                 busyTaskId !== null ||
@@ -289,7 +287,7 @@ function Routines({
         </div>
       ))}
       {editor !== undefined ? (
-        <Suspense fallback={<p className="text-xs">{gt("Loading…")}</p>}>
+        <Suspense fallback={<p className="text-xs">{gt`Loading…`}</p>}>
           <RoutineEditor
             environmentId={environmentId}
             thread={thread}
@@ -329,7 +327,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
   };
   const jobs = subagents.filter((agent) => agent.childThreadId && !agent.remoteChild).toReversed();
   const memories = bot.memories;
-  const pause = bot.paused ? gt("Resume routines") : gt("Pause routines");
+  const pause = bot.paused ? gt`Resume routines` : gt`Pause routines`;
   const body = (
     <div className="divide-y divide-border text-foreground">
       <section className="space-y-3 px-4 py-4">
@@ -351,7 +349,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
                       : "size-1.5 shrink-0 rounded-full bg-warning"
                 }
               />
-              <span className="truncate">{bot.paused ? gt("Paused") : environment?.label}</span> ·{" "}
+              <span className="truncate">{bot.paused ? gt`Paused` : environment?.label}</span> ·{" "}
               {messages(runtimeModeConfig[thread.runtimeMode].label)}
             </div>
           </div>
@@ -377,12 +375,12 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         </div>
         <div className="flex items-center gap-2 text-sm font-medium">
           <ScrollText size={15} className="text-muted-foreground" />
-          <span className="flex-1">{gt("Instructions")}</span>
+          <span className="flex-1">{gt`Instructions`}</span>
           {!workspace ? (
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Expand {name}", { name: thread.title })}
+              aria-label={gt`Expand ${{ name: thread.title }}`}
               onClick={() => setWorkspace(true)}
             >
               <Maximize2 />
@@ -392,7 +390,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Edit bot")}
+              aria-label={gt`Edit bot`}
               onClick={() => edit("profile")}
             >
               <Pencil />
@@ -403,19 +401,19 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
           className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere] data-compact:line-clamp-4"
           data-compact={workspace ? undefined : ""}
         >
-          {bot.instructions || gt("No instructions yet.")}
+          {bot.instructions || gt`No instructions yet.`}
         </p>
       </section>
       <section className="space-y-2.5 px-4 py-3.5">
         <div className="flex items-center gap-2 text-sm font-medium">
           <BookOpen size={15} className="text-muted-foreground" />
-          {gt("Memory")}
+          {gt`Memory`}
           <span className="flex-1 text-xs text-muted-foreground">{memories.length}</span>
           {canOperate ? (
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Add memory")}
+              aria-label={gt`Add memory`}
               disabled={memories.length >= BOT_MEMORY_LIMIT}
               onClick={() => edit(memories.length)}
             >
@@ -425,7 +423,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         </div>
         {memories.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {gt("Add a note here or start a message with “Remember that…”")}
+            {gt`Add a note here or start a message with “Remember that…”`}
           </p>
         ) : null}
         {(workspace ? memories : memories.slice(0, 3)).map((memory, i) => (
@@ -442,7 +440,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         ))}
         {!workspace && memories.length > 3 ? (
           <Button size="xs" variant="ghost" onClick={() => setWorkspace(true)}>
-            {gt("Show all")}
+            {gt`Show all`}
           </Button>
         ) : null}
       </section>
@@ -451,7 +449,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         <section className="space-y-3 px-4 py-4">
           <div className="flex items-center gap-2 text-sm font-medium">
             <GitFork size={15} className="text-muted-foreground" />
-            {gt("Work threads")}
+            {gt`Work threads`}
             <span className="text-xs text-muted-foreground">{jobs.length}</span>
           </div>
           {(workspace ? jobs : jobs.slice(0, 4)).map((job) =>
@@ -477,7 +475,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
           {!workspace && jobs.length > 4 ? (
             <Button size="xs" variant="ghost" onClick={() => setWorkspace(true)}>
               <ChevronDown />
-              {gt("Show all")}
+              {gt`Show all`}
             </Button>
           ) : null}
         </section>

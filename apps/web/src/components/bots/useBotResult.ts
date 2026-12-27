@@ -16,9 +16,7 @@ export function useBotResult() {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not save thread: {cause}", {
-          cause: thrownErrorMessage(error, messages) ?? String(error),
-        }),
+        title: gt`Could not save thread: ${{ cause: thrownErrorMessage(error, messages) ?? String(error) }}`,
       });
     }
     return false;

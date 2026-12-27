@@ -5,16 +5,23 @@ import type { CSSProperties } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { ControlledOpenContext, renderRetainedPopup } from "~/components/ui/dialog";
+import { PopupActionsProvider, renderWithCloseOnBack, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
+  const actionsRef = usePopupActionsRef(props.actionsRef);
   return (
     <ControlledOpenContext value={props.open}>
-      <SheetPrimitive.Root {...props} />
+      <PopupActionsProvider value={actionsRef}>
+        <SheetPrimitive.Root {...props} actionsRef={actionsRef} />
+      </PopupActionsProvider>
     </ControlledOpenContext>
   );
 }
 
-const SheetPortal = SheetPrimitive.Portal;
+function SheetPortal(props: SheetPrimitive.Portal.Props) {
+  return <SheetPrimitive.Portal container={usePortalContainer()} {...props} />;
+}
 
 function SheetBackdrop({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
@@ -108,14 +115,14 @@ function SheetPopup({
             className,
           )}
           data-slot="sheet-popup"
-          render={keepMounted ? undefined : renderRetainedPopup}
+          render={keepMounted ? renderWithCloseOnBack : renderRetainedPopup}
           style={{ ...transitionStyle, ...style }}
           {...props}
         >
           {children}
           {showCloseButton && (
             <SheetPrimitive.Close
-              aria-label={gt("Close", { $context: "button, closes the panel" })}
+              aria-label={gt({ context: "button, closes the panel" })`Close`}
               className="absolute end-2 top-2"
               render={<Button size="icon" variant="ghost" />}
             >

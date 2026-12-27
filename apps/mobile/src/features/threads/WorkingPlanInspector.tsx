@@ -8,18 +8,17 @@ import {
   workingPlanEditorAtom,
   workingPlanSaveFailure,
 } from "@t3tools/client-runtime/working-plan";
+import { CommandId, type RunId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   WORKING_PLAN_LIMITS,
-  type RunId,
-  type ScopedThreadRef,
   type WorkingPlan,
   type WorkingPlanContent,
   type WorkingPlanDelivery,
   type WorkingPlanStep,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react-native";
-import { createContext, use, useEffect, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { TextInput, View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -31,13 +30,6 @@ import { uuidv4 } from "../../lib/uuid";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
-
-export interface WorkingPlanImportAction {
-  readonly hasPlan: boolean;
-  readonly open: (markdown: string) => void;
-}
-
-export const WorkingPlanImportContext = createContext<WorkingPlanImportAction | null>(null);
 
 const PLAN_INPUT = "rounded-lg border border-border px-3 py-2 text-base text-foreground";
 
@@ -124,21 +116,21 @@ export function WorkingPlanInspector(props: {
   const deliveryPending = sending || isRunDeliveryPending;
   const currentRevisionSent = activeDelivery === "sent" && status === "saved";
   const fields = [
-    { key: "goal", label: gt("Goal"), maxLength: WORKING_PLAN_LIMITS.goal },
-    { key: "summary", label: gt("Where we left off"), maxLength: WORKING_PLAN_LIMITS.summary },
+    { key: "goal", label: gt`Goal`, maxLength: WORKING_PLAN_LIMITS.goal },
+    { key: "summary", label: gt`Where we left off`, maxLength: WORKING_PLAN_LIMITS.summary },
   ] as const;
 
   return (
     <View className="flex-1 bg-screen">
-      <AppBar title={gt("Working Plan")} onClose={sheetClose ?? props.onClose} />
+      <AppBar title={gt`Working Plan`} onClose={sheetClose ?? props.onClose} />
       <ScreenScrollView keyboardShouldPersistTaps="handled">
         {saved === null && status === "saved" ? (
           <View className="gap-3 p-4">
             <Text className="text-foreground-muted">
-              {gt("Keep a goal, steps, and notes with this thread.")}
+              {gt`Keep a goal, steps, and notes with this thread.`}
             </Text>
             {canEdit && (
-              <Button label={gt("Create working plan")} onPress={() => edit(emptyWorkingPlan)} />
+              <Button label={gt`Create working plan`} onPress={() => edit(emptyWorkingPlan)} />
             )}
           </View>
         ) : (
@@ -158,13 +150,13 @@ export function WorkingPlanInspector(props: {
               </View>
             ))}
             <View className="gap-1 border-y border-border py-3">
-              <Text className="font-t3-medium text-foreground">{gt("Next step")}</Text>
+              <Text className="font-t3-medium text-foreground">{gt`Next step`}</Text>
               <Text className="text-foreground-muted">
-                {nextStep?.text ?? gt("No upcoming step")}
+                {nextStep?.text ?? gt`No upcoming step`}
               </Text>
             </View>
             <View className="gap-2">
-              <Text className="font-t3-medium text-foreground">{gt("Steps")}</Text>
+              <Text className="font-t3-medium text-foreground">{gt`Steps`}</Text>
               {content.steps.map((step, index) => (
                 <View
                   key={step.id}
@@ -174,7 +166,7 @@ export function WorkingPlanInspector(props: {
                   )}
                 >
                   <TextInput
-                    accessibilityLabel={gt("Step")}
+                    accessibilityLabel={gt`Step`}
                     editable={canEdit}
                     className={PLAN_INPUT}
                     value={step.text}
@@ -182,18 +174,16 @@ export function WorkingPlanInspector(props: {
                     onChangeText={(text) => updateStep({ ...step, text })}
                   />
                   {step.status === "in_progress" && (
-                    <Text className="text-primary-text">{gt("In progress")}</Text>
+                    <Text className="text-primary-text">{gt`In progress`}</Text>
                   )}
                   {step.status === "completed" && (
-                    <Text className="text-foreground-muted">{gt("Completed")}</Text>
+                    <Text className="text-foreground-muted">{gt`Completed`}</Text>
                   )}
                   {canEdit && (
                     <View className="flex-row flex-wrap items-center gap-1">
                       <Button
                         size="compact"
-                        label={
-                          step.status === "completed" ? gt("Reopen step") : gt("Complete step")
-                        }
+                        label={step.status === "completed" ? gt`Reopen step` : gt`Complete step`}
                         onPress={() =>
                           updateStep({
                             ...step,
@@ -204,13 +194,13 @@ export function WorkingPlanInspector(props: {
                       {step.status === "pending" && (
                         <Button
                           size="compact"
-                          label={gt("Start step")}
+                          label={gt`Start step`}
                           onPress={() => updateStep({ ...step, status: "in_progress" })}
                         />
                       )}
                       <IconButton
                         icon="arrow.up"
-                        accessibilityLabel={gt("Move step up")}
+                        accessibilityLabel={gt`Move step up`}
                         disabled={index === 0}
                         onPress={() =>
                           edit({ steps: moveWorkingPlanStep(content.steps, index, index - 1) })
@@ -218,7 +208,7 @@ export function WorkingPlanInspector(props: {
                       />
                       <IconButton
                         icon="arrow.down"
-                        accessibilityLabel={gt("Move step down")}
+                        accessibilityLabel={gt`Move step down`}
                         disabled={index === content.steps.length - 1}
                         onPress={() =>
                           edit({ steps: moveWorkingPlanStep(content.steps, index, index + 1) })
@@ -226,7 +216,7 @@ export function WorkingPlanInspector(props: {
                       />
                       <IconButton
                         icon="xmark"
-                        accessibilityLabel={gt("Remove step")}
+                        accessibilityLabel={gt`Remove step`}
                         onPress={() =>
                           edit({ steps: content.steps.filter((item) => item.id !== step.id) })
                         }
@@ -238,8 +228,8 @@ export function WorkingPlanInspector(props: {
               {canEdit && content.steps.length < WORKING_PLAN_LIMITS.steps && (
                 <View className="gap-2">
                   <TextInput
-                    accessibilityLabel={gt("New step")}
-                    placeholder={gt("New step")}
+                    accessibilityLabel={gt`New step`}
+                    placeholder={gt`New step`}
                     className={PLAN_INPUT}
                     maxLength={WORKING_PLAN_LIMITS.stepText}
                     value={newStep}
@@ -248,7 +238,7 @@ export function WorkingPlanInspector(props: {
                   />
                   <Button
                     size="compact"
-                    label={gt("Add step")}
+                    label={gt`Add step`}
                     disabled={!newStep.trim()}
                     onPress={addStep}
                   />
@@ -256,10 +246,10 @@ export function WorkingPlanInspector(props: {
               )}
             </View>
             <View className="gap-1.5">
-              <Text className="font-t3-medium text-foreground">{gt("Notes")}</Text>
+              <Text className="font-t3-medium text-foreground">{gt`Notes`}</Text>
               <TextInput
                 multiline
-                accessibilityLabel={gt("Notes")}
+                accessibilityLabel={gt`Notes`}
                 editable={canEdit}
                 className={PLAN_INPUT}
                 value={content.notes}
@@ -269,7 +259,7 @@ export function WorkingPlanInspector(props: {
             </View>
             {status === "conflict" && saved && (
               <View className="gap-1 border-t border-border pt-3">
-                <Text className="font-t3-medium text-foreground">{gt("Saved version")}</Text>
+                <Text className="font-t3-medium text-foreground">{gt`Saved version`}</Text>
                 <Text className="text-foreground-muted">{saved.content.goal}</Text>
                 <Text className="text-foreground-muted">{saved.content.summary}</Text>
                 {saved.content.steps.map((step) => (
@@ -287,28 +277,28 @@ export function WorkingPlanInspector(props: {
         <View className="gap-2 border-t border-border p-4">
           <Text accessibilityLiveRegion="polite" className="text-sm text-foreground-muted">
             {status === "conflict"
-              ? gt("The saved plan changed while you were editing.")
+              ? gt`The saved plan changed while you were editing.`
               : status === "failed"
-                ? gt("Could not save plan")
+                ? gt`Could not save plan`
                 : status === "saved"
-                  ? gt("Saved to this thread")
-                  : gt("Saving…")}
+                  ? gt`Saved to this thread`
+                  : gt`Saving…`}
           </Text>
           {status === "conflict" && canEdit ? (
             <View className="flex-row flex-wrap gap-2">
               <Button
                 size="compact"
-                label={gt("Use saved version")}
+                label={gt`Use saved version`}
                 onPress={() => editor.discard()}
               />
               <Button
                 size="compact"
-                label={gt("Keep my edits")}
+                label={gt`Keep my edits`}
                 onPress={() => void editor.retry()}
               />
             </View>
           ) : status === "failed" && canEdit ? (
-            <Button size="compact" label={gt("Retry")} onPress={() => void editor.retry()} />
+            <Button size="compact" label={gt`Retry`} onPress={() => void editor.retry()} />
           ) : (
             canEdit &&
             targetRunId !== null && (
@@ -319,10 +309,10 @@ export function WorkingPlanInspector(props: {
                 loading={deliveryPending}
                 label={
                   deliveryPending
-                    ? gt("Sending…")
+                    ? gt`Sending…`
                     : currentRevisionSent
-                      ? gt("Sent to agent")
-                      : gt("Send plan update now")
+                      ? gt`Sent to agent`
+                      : gt`Send plan update now`
                 }
                 onPress={() => void send()}
               />
@@ -331,8 +321,8 @@ export function WorkingPlanInspector(props: {
           {saved && !currentRevisionSent && !deliveryPending && (
             <Text className="text-sm text-foreground-muted">
               {deliveryFailed || delivery?.status === "next_turn"
-                ? gt("Will be included on the next turn")
-                : gt("Uses latest plan on next turn")}
+                ? gt`Will be included on the next turn`
+                : gt`Uses latest plan on next turn`}
             </Text>
           )}
         </View>

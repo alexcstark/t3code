@@ -1,13 +1,12 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+} from "@t3tools/contracts/providerUsageLimits";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Option from "effect/Option";
 import { BearerConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentPresentation } from "../connection/presentation.ts";

@@ -1,6 +1,7 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -37,11 +38,8 @@ const threadA = ThreadId.make("thread:a");
 const threadAModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
 const threadBModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
 
-function composerShowing(
-  selectedModelSelection: typeof threadAModel,
-  interactionMode: "plan" | "default",
-) {
-  return { getSendContext: () => ({ selectedModelSelection, interactionMode }) } as never;
+function composerShowing(selectedModelSelection: typeof threadAModel) {
+  return { getSendContext: () => ({ selectedModelSelection }) } as never;
 }
 
 function ResumeButton(props: {
@@ -79,19 +77,18 @@ it("continues on the resumed thread's model after the composer moves to another 
   const { startedTurn } = setup();
   const settingsPersisted = deferred<AtomCommandResult<void, unknown>>();
   // ChatView keeps one composer across thread routes, so its ref follows navigation.
-  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel, "plan") };
+  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
   await using screen = await render(
     <ResumeButton composerRef={composerRef} persistSettings={() => settingsPersisted.promise} />,
   );
 
   await screen.getByRole("button", { name: "Resume" }).click();
-  composerRef.current = composerShowing(threadBModel, "default");
+  composerRef.current = composerShowing(threadBModel);
   settingsPersisted.resolve(AsyncResult.success(undefined));
 
   expect(await startedTurn.promise).toMatchObject({
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
-    interactionMode: "plan",
   });
 });

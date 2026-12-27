@@ -1,4 +1,5 @@
-import { ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { serializeComposerMessageForServer } from "./composerContext";
@@ -16,20 +17,6 @@ describe("project thread title", () => {
       mimeType: "image/png",
       text: "![photo.png](t3-context://v1/image/photo)",
       title: "Attached image",
-    },
-    {
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      text: "",
-      title: "File: report.pdf",
-    },
-    {
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      text: "[report.pdf](t3-context://v1/file/report)",
-      title: "report.pdf",
     },
   ])("titles a $type-only message without changing its data", ({ text, title, ...attachment }) => {
     const uploadedAttachments = [{ ...attachment, id: "prepared-attachment", sizeBytes: 3 }];
@@ -51,7 +38,6 @@ describe("project thread title", () => {
       branch: null,
       worktreePath: null,
       startFromOrigin: false,
-      worktreeBranchName: "unused",
     } satisfies ProjectThreadStartTurnSpec;
     const input = buildProjectThreadStartTurnInput(spec);
 
@@ -68,36 +54,6 @@ describe("project thread title", () => {
     expect(relaunched.titleSeed).toBe(title);
     expect(relaunched.message.text).toBe(wire.text);
     expect(relaunched.message.attachments).toEqual(uploadedAttachments);
-  });
-
-  it("passes a saved system prompt through thread creation", () => {
-    const systemPrompt = { id: "empty", name: "Empty", content: "" };
-    const input = buildProjectThreadStartTurnInput({
-      systemPrompt,
-      projectId: ProjectId.make("project"),
-      projectCwd: "/workspace",
-      threadId: "new-thread",
-      commandId: "command",
-      messageId: "message",
-      createdAt: "2026-09-06T00:00:00Z",
-      text: "Start fresh",
-      uploadedAttachments: [],
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      workspaceMode: "local",
-      branch: "feature/existing",
-      worktreePath: "/worktrees/existing",
-      startFromOrigin: false,
-      worktreeBranchName: "unused",
-    });
-
-    expect(input.bootstrap.createThread).toMatchObject({
-      systemPrompt,
-      branch: "feature/existing",
-      worktreePath: "/worktrees/existing",
-    });
-    expect(input.bootstrap).not.toHaveProperty("prepareWorktree");
   });
 
   it("starts a worktree of a plain project folder from each repository's default branch", () => {
@@ -118,14 +74,14 @@ describe("project thread title", () => {
       worktreePath: null,
       startFromOrigin: false,
       worktreeRepositories: ["/workspace/api"],
-      worktreeBranchName: "t3/new",
     });
 
     expect(input.bootstrap.prepareWorktree).toEqual({
       projectCwd: "/workspace",
       baseBranch: "HEAD",
-      branch: "t3/new",
       repositories: [{ path: "/workspace/api" }],
     });
+    // The server names an unnamed worktree's branch with the project's naming settings.
+    expect(input.bootstrap.prepareWorktree).not.toHaveProperty("branch");
   });
 });

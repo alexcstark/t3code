@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-react-native";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
@@ -20,12 +20,13 @@ export interface ThreadQueueRowControls {
 
 export function resolveThreadQueueRowControls(input: {
   readonly busy: boolean;
-  readonly automatic?: boolean;
   readonly canPromoteToSteer: boolean;
   readonly canSendNow: boolean;
   /** Something else holds the composer, such as an open question. */
   readonly editBlocked?: boolean;
   readonly isEditing?: boolean;
+  /** An edit save is in flight, so switching edits would discard the saving draft. */
+  readonly isSavingEdit?: boolean;
   /** A guest's message keeps the guest's words; the owner can cancel it, not rewrite it. */
   readonly isGuestMessage?: boolean;
   readonly text: string;
@@ -40,14 +41,10 @@ export function resolveThreadQueueRowControls(input: {
     canEdit:
       mutationEnabled &&
       !isEditing &&
-      input.automatic !== true &&
+      input.isSavingEdit !== true &&
       input.isGuestMessage !== true &&
       input.editBlocked !== true,
-    canSend:
-      mutationEnabled &&
-      (input.canPromoteToSteer || input.canSendNow) &&
-      !isEditing &&
-      input.automatic !== true,
+    canSend: mutationEnabled && (input.canPromoteToSteer || input.canSendNow) && !isEditing,
     dismissAccessibilityLabel: REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
     // Editing and sending keep the original text so quoted citations stay linked.
     displayText: isAttachmentOnlyBootstrapPrompt(input.text)

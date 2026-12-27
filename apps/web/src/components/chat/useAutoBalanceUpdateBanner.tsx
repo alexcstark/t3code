@@ -1,6 +1,6 @@
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
+import { refusedUpdateReason, type ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import { useState } from "react";
 
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -18,6 +18,7 @@ import {
 } from "~/versionSkew";
 import {
   ServerUpdateAction,
+  ServerUpdateErrorText,
   ServerUpdateProgress,
   ServerUpdatesAction,
 } from "../ServerUpdateAction";
@@ -58,6 +59,7 @@ export function useAutoBalanceUpdateBanner(
       return [];
     const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
     const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
+    const targetVersion = state.status === "idle" ? mismatch!.clientVersion : state.targetVersion;
     return [
       {
         environmentId: environment.environmentId,
@@ -65,7 +67,8 @@ export function useAutoBalanceUpdateBanner(
         selfUpdate,
         installation: environment.serverConfig?.environment.capabilities.serverInstallation,
         desktopAppUpdate,
-        targetVersion: state.status === "idle" ? mismatch!.clientVersion : state.targetVersion,
+        targetVersion,
+        refusal: refusedUpdateReason(environment.serverConfig, targetVersion),
         connected: environment.connection.phase === "connected",
         remoteUpdate: selfUpdate !== null && (selfUpdate !== "desktop-managed" || desktopAppUpdate),
         state,
@@ -79,23 +82,37 @@ export function useAutoBalanceUpdateBanner(
   const failed = machines.filter((machine) => machine.state.status === "failed").length;
   const manual = machines.filter((machine) => !machine.remoteUpdate).length;
   const targets = machines.filter(
-    (machine) => machine.connected && machine.remoteUpdate && machine.state.status !== "running",
+    (machine) =>
+      machine.connected &&
+      machine.remoteUpdate &&
+      machine.refusal === null &&
+      machine.state.status !== "running",
   );
   const count = running || failed || machines.length;
   const status = running ? "running" : failed ? "failed" : "idle";
   const title = running
-    ? gt("{count, plural, one {Updating {count} machine} other {Updating {count} machines}}", {
-        count,
-      })
+    ? gt`${plural(
+        { count },
+        {
+          one: part`Updating ${{ count }} machine`,
+          other: part`Updating ${{ count }} machines`,
+        },
+      )}`
     : failed
-      ? gt(
-          "{count, plural, one {Could not update {count} machine} other {Could not update {count} machines}}",
+      ? gt`${plural(
           { count },
-        )
-      : gt(
-          "{count, plural, one {Update available for {count} machine} other {Update available for {count} machines}}",
+          {
+            one: part`Could not update ${{ count }} machine`,
+            other: part`Could not update ${{ count }} machines`,
+          },
+        )}`
+      : gt`${plural(
           { count },
-        );
+          {
+            one: part`Update available for ${{ count }} machine`,
+            other: part`Update available for ${{ count }} machines`,
+          },
+        )}`;
   return {
     id: `auto-balance-server-updates-${dismissedNotices.size}`,
     variant: failed ? "error" : "default",
@@ -106,7 +123,7 @@ export function useAutoBalanceUpdateBanner(
         <PopoverTrigger
           render={<InlineButton />}
           className="max-w-full"
-          aria-label={gt("{title}. View machines", { title })}
+          aria-label={gt`${{ title }}. View machines`}
         >
           <span className="min-w-0 truncate">{title}</span>
         </PopoverTrigger>
@@ -124,11 +141,15 @@ export function useAutoBalanceUpdateBanner(
                     </div>
                     <ServerUpdateAction {...machine} />
                   </>
+                ) : machine.refusal !== null ? (
+                  <div className="text-muted-foreground">
+                    <ServerUpdateErrorText message={machine.refusal} />
+                  </div>
                 ) : (
                   <div className="text-muted-foreground">
                     {machine.connected
-                      ? gt("Ready to update to {version}", { version: machine.targetVersion })
-                      : gt("Reconnect this machine to update")}
+                      ? gt`Ready to update to ${{ version: machine.targetVersion }}`
+                      : gt`Reconnect this machine to update`}
                   </div>
                 )}
               </div>
@@ -139,10 +160,13 @@ export function useAutoBalanceUpdateBanner(
     ),
     description:
       manual > 0
-        ? gt(
-            "{manual, plural, one {{manual} needs a manual update} other {{manual} need a manual update}}",
+        ? gt`${plural(
             { manual },
-          )
+            {
+              one: part`${{ manual }} needs a manual update`,
+              other: part`${{ manual }} need a manual update`,
+            },
+          )}`
         : undefined,
     actions:
       running === 0 && targets.length > 0 ? (
@@ -151,17 +175,20 @@ export function useAutoBalanceUpdateBanner(
           variant="ghost"
           label={
             failed > 0
-              ? gt("Retry", { $context: "verb, retries the server updates" })
+              ? gt({ context: "verb, retries the server updates" })`Retry`
               : targets.length === machines.length
-                ? gt("Update all")
-                : gt(
-                    "{count, plural, one {Update {count} machine} other {Update {count} machines}}",
+                ? gt`Update all`
+                : gt`${plural(
                     { count: targets.length },
-                  )
+                    {
+                      one: part`Update ${{ count: targets.length }} machine`,
+                      other: part`Update ${{ count: targets.length }} machines`,
+                    },
+                  )}`
           }
         />
       ) : undefined,
-    dismissLabel: gt("Dismiss update notice"),
+    dismissLabel: gt`Dismiss update notice`,
     ...(running
       ? {}
       : {

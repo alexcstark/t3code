@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react-native";
-import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts";
+import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -17,7 +17,7 @@ export function SystemPromptsSettings(props: {
   const gt = useGT();
   const [editing, setEditing] = useState<SystemPrompt | null>(null);
   return (
-    <SettingsSection title={gt("System prompts")}>
+    <SettingsSection title={gt`System prompts`}>
       <View className="gap-3 px-4 py-3">
         <AppText className="text-sm text-foreground-muted">
           <T>
@@ -26,7 +26,7 @@ export function SystemPromptsSettings(props: {
           </T>
         </AppText>
         <Button
-          label={gt("New prompt")}
+          label={gt`New prompt`}
           disabled={props.disabled}
           onPress={() =>
             setEditing({ id: uuidv4(), name: "", content: DEFAULT_SYSTEM_PROMPT_CONTENT })
@@ -51,15 +51,15 @@ export function SystemPromptsSettings(props: {
             </T>
           </AppText>
           <AppTextInput
-            accessibilityLabel={gt("Prompt name")}
-            placeholder={gt("Prompt name")}
+            accessibilityLabel={gt`Prompt name`}
+            placeholder={gt`Prompt name`}
             value={editing.name}
             onChangeText={(name) => setEditing({ ...editing, name })}
             editable={!props.disabled}
             className="min-h-10 rounded-xl px-3 py-2 text-base text-foreground"
           />
           <AppTextInput
-            accessibilityLabel={gt("System prompt instructions")}
+            accessibilityLabel={gt`System prompt instructions`}
             multiline
             textAlignVertical="top"
             autoCapitalize="none"
@@ -70,12 +70,12 @@ export function SystemPromptsSettings(props: {
             className="min-h-48 max-h-96 rounded-xl px-3 py-2 text-base text-foreground"
           />
           <Button
-            label={gt("Restore T3 default text")}
+            label={gt`Restore T3 default text`}
             disabled={props.disabled}
             onPress={() => setEditing({ ...editing, content: DEFAULT_SYSTEM_PROMPT_CONTENT })}
           />
           <Button
-            label={gt("Save prompt")}
+            label={gt`Save prompt`}
             disabled={props.disabled || !editing.name.trim()}
             onPress={() => {
               const saved = { ...editing, name: editing.name.trim() };
@@ -92,7 +92,7 @@ export function SystemPromptsSettings(props: {
           />
           {props.prompts.some((prompt) => prompt.id === editing.id) ? (
             <Button
-              label={gt("Delete prompt")}
+              label={gt`Delete prompt`}
               tone="danger"
               disabled={props.disabled}
               onPress={() => {
@@ -104,7 +104,7 @@ export function SystemPromptsSettings(props: {
               }}
             />
           ) : null}
-          <Button label={gt("Cancel")} tone="text" onPress={() => setEditing(null)} />
+          <Button label={gt`Cancel`} tone="text" onPress={() => setEditing(null)} />
         </View>
       ) : null}
     </SettingsSection>

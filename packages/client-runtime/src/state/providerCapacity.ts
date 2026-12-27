@@ -1,16 +1,13 @@
-import { msg, mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
-import type {
-  EnvironmentId,
-  OrchestrationV2ThreadShell,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import { msg, mSource } from "gt-i18n";
+import type { M } from "gt-i18n";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { remainingPercent } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
@@ -76,9 +73,9 @@ export function rankProviderCapacity(input: {
   readonly environments: readonly ProviderCapacityEnvironment[];
   readonly currentThreadId?: ThreadId | null;
   readonly now: number;
-  readonly resolve?: MFunctionType;
+  readonly resolve?: M;
 }): readonly ProviderCapacity[] {
-  const resolve = input.resolve ?? mFallback;
+  const resolve = input.resolve ?? mSource;
   return input.providers
     .map((provider): ProviderCapacity => {
       const key = capacityAccountKey(provider);
@@ -143,17 +140,12 @@ export function rankProviderCapacity(input: {
         remainingPercent: limiting ? remainingPercent(limiting) : null,
         limitingWindow: limiting?.label ?? null,
         usageStatus: limiting
-          ? resolve(
-              msg("{remaining}% left · {window}", {
-                remaining: remainingPercent(limiting),
-                window: limiting.label,
-              }),
-            )
+          ? resolve(msg`${remainingPercent(limiting)}% left · ${limiting.label}`)
           : expired
-            ? resolve(msg("Usage needs refresh"))
+            ? resolve(msg`Usage needs refresh`)
             : limits?.unavailable?.reason === "probeFailed"
-              ? resolve(msg("Usage unavailable"))
-              : resolve(msg("Usage not reported")),
+              ? resolve(msg`Usage unavailable`)
+              : resolve(msg`Usage not reported`),
         activeThreadCount,
         activityKnown: activityKnown && !missingActivity,
       };
@@ -167,16 +159,14 @@ export function rankProviderCapacity(input: {
 
 export function providerCapacityActivityLabel(
   capacity: ProviderCapacity,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mSource,
 ): string {
   if (capacity.activeThreadCount > 0) {
     return resolve(
-      msg("{count} running elsewhere", {
-        count: `${capacity.activeThreadCount}${capacity.activityKnown ? "" : "+"}`,
-      }),
+      msg`${`${capacity.activeThreadCount}${capacity.activityKnown ? "" : "+"}`} running elsewhere`,
     );
   }
-  return capacity.activityKnown ? resolve(msg("Idle in T3")) : resolve(msg("Activity unknown"));
+  return capacity.activityKnown ? resolve(msg`Idle in T3`) : resolve(msg`Activity unknown`);
 }
 
 export function scheduleProviderCapacityExpiry(

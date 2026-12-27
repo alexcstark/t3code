@@ -4,8 +4,9 @@ import * as Layer from "effect/Layer";
 
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { IssueTemplateList } from "@t3tools/contracts";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { IssueTemplateList } from "@t3tools/contracts/issue";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRest from "./GitHubRest.ts";
@@ -18,8 +19,11 @@ const DETAIL_RESPONSE = JSON.stringify({
     viewer: { login: "julius" },
     repository: {
       viewerPermission: "TRIAGE",
+      planningStatuses: null,
       issue: {
         __typename: "Issue",
+        viewerCanSetStatus: true,
+        status: null,
         number: 42,
         title: "Composer loses focus",
         url: "https://github.com/acme/web/issues/42",
@@ -45,12 +49,13 @@ const DETAIL_RESPONSE = JSON.stringify({
               body: "Repro attached.",
               createdAt: "2026-07-02T00:00:00Z",
               url: "https://github.com/acme/web/issues/42#issuecomment-1",
+              isMinimized: false,
               reactionGroups: [
                 {
                   content: "THUMBS_UP",
                   viewerHasReacted: true,
-                  reactors: {
-                    totalCount: 2,
+                  reactors: { totalCount: 2 },
+                  named: {
                     nodes: [
                       { __typename: "User", login: "julius" },
                       { __typename: "User", login: "theo" },
@@ -60,9 +65,24 @@ const DETAIL_RESPONSE = JSON.stringify({
                 {
                   content: "EYES",
                   viewerHasReacted: false,
-                  reactors: { totalCount: 0, nodes: [] },
+                  reactors: { totalCount: 0 },
+                  named: { nodes: [] },
                 },
               ],
+            },
+            {
+              __typename: "IssueComment",
+              id: "IC_2",
+              author: {
+                __typename: "User",
+                login: "spammer",
+                avatarUrl: "https://avatars/spammer",
+              },
+              body: "Buy followers.",
+              createdAt: "2026-07-02T01:00:00Z",
+              url: "https://github.com/acme/web/issues/42#issuecomment-2",
+              isMinimized: true,
+              reactionGroups: [],
             },
           ],
         },
@@ -266,17 +286,34 @@ describe("GitHubIssueTracker", () => {
           const { query, variables } = decodeVariables(text);
           expect(request.method).toBe("POST");
           const operation = query.match(/(?:query|mutation)\s+(\w+)/)?.[1];
-          if (operation === "IssueNodeId" || operation === "IssueCommentScope") {
+          if (
+            operation === "IssueNodeId" ||
+            operation === "IssueStatuses" ||
+            operation === "IssueCommentScope"
+          ) {
             expect(variables).toMatchObject({ owner: "acme", name: "web" });
+            const missing = variables["number"] !== 42;
             response = {
               data: {
                 repository: {
-                  issue: variables["number"] === 42 ? { id: "I_42", ...issueState } : null,
+                  ...(operation === "IssueStatuses" ? { planningStatuses: null } : {}),
+                  issue: missing ? null : { id: "I_42", ...issueState },
                 },
                 ...(operation === "IssueCommentScope"
                   ? { node: { __typename: "IssueComment", issue: { id: "I_other" } } }
                   : {}),
               },
+              ...(missing
+                ? {
+                    errors: [
+                      {
+                        type: "NOT_FOUND",
+                        path: ["repository", "issue"],
+                        message: `Could not resolve to an Issue with the number of ${String(variables["number"])}.`,
+                      },
+                    ],
+                  }
+                : {}),
             };
           } else {
             expect(["AddReaction", "RemoveReaction"]).toContain(operation);
@@ -420,6 +457,166 @@ describe("GitHubIssueTracker", () => {
     }),
   );
 
+  it.effect("moves an issue between the repository's issue statuses", () =>
+    Effect.gen(function* () {
+      const status = (id: string, name: string, key: string, stateReason: string | null) => ({
+        id,
+        name,
+        category: { key, state: stateReason === null ? "OPEN" : "CLOSED", stateReason },
+      });
+      const planningStatuses = {
+        nodes: [
+          status("IS_1", "Backlog", "backlog", null),
+          status("IS_2", "In review", "started", null),
+          status("IS_3", "Done", "completed", "COMPLETED"),
+          status("IS_4", "Duplicate", "duplicate", "DUPLICATE"),
+        ],
+      };
+      const fixture = JSON.parse(DETAIL_RESPONSE);
+      const page = { hasNextPage: false, endCursor: null };
+      Object.assign(fixture.data.repository.issue, {
+        state: "OPEN",
+        stateReason: null,
+        labels: { pageInfo: page, nodes: [] },
+        closedByPullRequestsReferences: { pageInfo: page, nodes: [] },
+      });
+      const writes: unknown[] = [];
+      const http = HttpClient.make((request) => {
+        if (request.body._tag !== "Uint8Array") return Effect.die("Expected a JSON request.");
+        const text = new TextDecoder().decode(request.body.body);
+        let response: unknown = {};
+        if (request.url === "https://api.github.com/graphql") {
+          const { query, variables } = decodeVariables(text);
+          const operation = query.match(/(?:query|mutation)\s+(\w+)/)?.[1];
+          if (operation === "IssueDetailWithStatus") {
+            fixture.data.repository.planningStatuses = planningStatuses;
+            Object.assign(fixture.data.repository.issue, {
+              viewerCanSetStatus: false,
+              status: planningStatuses.nodes[1],
+            });
+            response = fixture;
+          } else if (operation === "IssueStatuses") {
+            response = {
+              data: {
+                repository: {
+                  planningStatuses,
+                  issue: { id: "I_42", state: "OPEN", stateReason: null },
+                },
+              },
+            };
+          } else {
+            writes.push([operation, variables]);
+            response = { data: { setIssueStatus: { clientMutationId: null } } };
+          }
+        } else {
+          writes.push([request.method, request.url, decodeBody(text)]);
+        }
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify(response), {
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+
+      const issue = yield* api.getIssue(target);
+      expect(issue.state).toEqual({ category: "open", name: "In review" });
+      expect(issue.states).toEqual([
+        { category: "open", name: "Backlog" },
+        { category: "open", name: "In review" },
+        { category: "closed", name: "Done", closeReason: "completed" },
+        { category: "closed", name: "Duplicate", closeReason: "duplicate" },
+      ]);
+      expect(issue.viewerPermissions.setState).toBe(false);
+
+      yield* api.setState({ ...target, state: "Backlog" });
+      // Closing as a duplicate through a status needs the original issue, so it closes over REST.
+      yield* api.setState({ ...target, state: "Duplicate" });
+      expect(yield* Effect.flip(api.setState({ ...target, state: "Open" }))).toMatchObject({
+        operation: "setState",
+        reason: "failed",
+      });
+      expect(writes).toEqual([
+        ["SetIssueStatus", { issueId: "I_42", statusId: "IS_1" }],
+        [
+          "PATCH",
+          "https://api.github.com/repos/acme/web/issues/42",
+          { state: "closed", state_reason: "duplicate" },
+        ],
+      ]);
+    }),
+  );
+
+  it.effect("reads and lists issues without statuses when GitHub refuses the status fields", () =>
+    Effect.gen(function* () {
+      const operations: string[] = [];
+      const http = HttpClient.make((request) => {
+        if (request.body._tag !== "Uint8Array") return Effect.die("Expected a JSON request.");
+        const { query } = decodeVariables(new TextDecoder().decode(request.body.body));
+        const operation = query.match(/query\s+(\w+)/)?.[1] ?? "";
+        operations.push(operation);
+        const page = { hasNextPage: false, endCursor: null };
+        const detail = JSON.parse(DETAIL_RESPONSE);
+        Object.assign(detail.data.repository.issue, {
+          labels: { pageInfo: page, nodes: [] },
+          closedByPullRequestsReferences: { pageInfo: page, nodes: [] },
+        });
+        const body =
+          operation === "IssueStatuses" || operation.endsWith("WithStatus")
+            ? {
+                data: null,
+                errors: [{ message: "Field 'status' doesn't exist on type 'Issue'" }],
+              }
+            : operation === "IssueDetail"
+              ? detail
+              : operation === "IssueNodeId"
+                ? {
+                    data: {
+                      repository: { issue: { id: "I_42", state: "OPEN", stateReason: null } },
+                    },
+                  }
+                : { data: { search: { pageInfo: page, nodes: [] } } };
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify(body), {
+              headers: { "content-type": "application/json" },
+            }),
+          ),
+        );
+      });
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const listing = yield* api.listIssues({
+        cwd: "/w",
+        host: "github.com",
+        scope: "acme/web",
+        state: "open",
+        involvement: "all",
+        sort: "updated",
+        limit: 10,
+      });
+      expect(listing.items).toEqual([]);
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      expect((yield* api.getIssue(target)).key).toBe("42");
+      // The issue is still proven to be one, and its states are GitHub's own.
+      expect(yield* Effect.flip(api.setState({ ...target, state: "Backlog" }))).toMatchObject({
+        detail: 'A GitHub issue has no "Backlog" state.',
+      });
+      expect(operations).toEqual([
+        "IssueSearchWithStatus",
+        "IssueSearch",
+        "IssueDetailWithStatus",
+        "IssueDetail",
+        "IssueStatuses",
+        "IssueNodeId",
+      ]);
+    }),
+  );
+
   it.effect("asks search for the labels, assignee and order a listing names", () =>
     Effect.gen(function* () {
       const seen: unknown[] = [];
@@ -468,8 +665,8 @@ body:
     attributes:
       label: Area
       description: Which part is affected?
-      options: [Web, Server]
-      default: 1
+      options: [null, Web, Server]
+      default: 2
     validations:
       required: true
   - type: textarea
@@ -564,6 +761,56 @@ Redact secrets before uploading.`);
     }),
   );
 
+  it.effect("accepts the YAML that GitHub accepts in issue forms and config", () =>
+    Effect.gen(function* () {
+      const blob = (text: string) => ({ __typename: "Blob", isTruncated: false, text });
+      const config = blob("blank_issues_enabled:\n");
+      const form = `name: Runtime bug
+description: Replaced by the repeated key.
+description: Report a runtime bug.
+title:
+labels: [bug, null, 2.5]
+assignees:
+body:
+  - { type: dropdown, id: , attributes: { label: Node, description: , options: [20, 3.11, false], default: 0, multiple: }, validations: { required: } }
+  - { type: checkboxes, attributes: { label: Flags, options: [{ label: 20, required: true }, { label: false, required: }] } }
+  - { type: input, attributes: { label: Count, placeholder: 1.5, value: 0, render: true } }
+  - { type: textarea, attributes: { render: }, validations: }
+  - { type: input, attributes: }`;
+      const nonFinite =
+        "name: Bad\ndescription: Bad\nbody: [{ type: input, attributes: { value: .nan } }]";
+      const api = yield* tracker(() => {}, {
+        issueTemplates: [],
+        templateDirectory: {
+          __typename: "Tree",
+          entries: [
+            { name: "config.yml", object: config },
+            { name: "scalars.yml", object: blob(form) },
+            { name: "non_finite.yml", object: blob(nonFinite) },
+          ],
+        },
+      });
+      const input = { cwd: "/w", host: "github.com", scope: "acme/web" };
+      const result = yield* api.listTemplates!(input);
+      expect(result).toEqual({
+        blankIssuesEnabled: true,
+        templates: [
+          {
+            key: "scalars.yml",
+            name: "Runtime bug",
+            about: "Report a runtime bug.",
+            title: "",
+            labels: ["bug", "2.5"],
+            assignees: [],
+            body: "### Node\n\nChoose one:\n\n- 20 (default)\n- 3.11\n- false\n\n### Flags\n\n- [ ] 20 (required)\n- [ ] false\n\n### Count\n\nExample:\n> 1.5\n\nFormat: true\n\n0\n\n### textarea\n\n### input",
+          },
+        ],
+      });
+      config.text = 'blank_issues_enabled: "yes"\n';
+      expect(yield* Effect.flip(api.listTemplates!(input))).toMatchObject({ reason: "failed" });
+    }),
+  );
+
   it.effect("maps a detail read to the neutral issue shape", () =>
     Effect.gen(function* () {
       const seen: unknown[] = [];
@@ -577,7 +824,7 @@ Redact secrets before uploading.`);
         key: "42",
       });
       expect(seen).toEqual([
-        { owner: "acme", name: "web", number: 42 },
+        expect.objectContaining({ owner: "acme", name: "web", number: 42, page: true }),
         {
           owner: "acme",
           name: "web",
@@ -624,6 +871,8 @@ Redact secrets before uploading.`);
         },
         commentsCursor: "Y3Vyc29y",
       });
+      // A comment a maintainer hid on GitHub does not reach readers or agents.
+      expect(issue.comments.map((comment) => comment.id)).toEqual(["IC_1"]);
       // The viewer is left out of `actors` and shown as "You"; an empty group is dropped.
       expect(issue.comments[0]?.reactions).toEqual([
         { content: "thumbs-up", count: 2, actors: ["theo"], viewerHasReacted: true },
@@ -665,6 +914,12 @@ Redact secrets before uploading.`);
           url: "https://github.com/acme/web/pull/50",
         },
       });
+
+      // A brief read asks for no reactions or timeline, and still finds what links to the issue.
+      const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
+      const brief = yield* api.getIssue({ ...target, brief: true });
+      expect(seen).toContainEqual(expect.objectContaining({ page: false }));
+      expect(brief.events.map((event) => event.detail)).toEqual(["acme/web#50"]);
     }),
   );
 });

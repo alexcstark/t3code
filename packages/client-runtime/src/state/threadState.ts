@@ -1,53 +1,53 @@
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
 import { EMPTY_THREAD_HISTORY_META, type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
 
+export const THREAD_SYNC_ERROR = msg("Could not synchronize the thread.");
+
+/** The thread stream failed; `detail` is the server's own message when it gave one. */
+export class ThreadSyncError extends Schema.TaggedError<ThreadSyncError>()("ThreadSyncError", {
+  detail: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.detail ?? THREAD_SYNC_ERROR;
+  }
+}
+
 export type EnvironmentThreadStatus = "empty" | "cached" | "synchronizing" | "live" | "deleted";
 
-export type ThreadSyncPhase = "loading" | "syncing" | "offline" | "failed";
+/** What the end of a thread's timeline says while its messages load or sync. */
+export type ThreadSyncPhase = "loading" | "syncing" | "failed";
 
 export function resolveThreadSyncPhase(input: {
   readonly detailExists: boolean;
   readonly shellExists: boolean;
   readonly status: EnvironmentThreadStatus;
-  readonly error?: string | null;
+  readonly hasError: boolean;
 }): ThreadSyncPhase | null {
-  if (!input.shellExists || input.status === "deleted") return null;
-  if (input.error) return "failed";
+  if (!input.shellExists) {
+    return null;
+  }
+
   switch (input.status) {
     case "empty":
     case "cached":
-      return "offline";
     case "synchronizing":
+      if (input.hasError) return "failed";
       return input.detailExists ? "syncing" : "loading";
+    case "deleted":
     case "live":
       return null;
-  }
-}
-
-export function threadSyncLabel(
-  phase: ThreadSyncPhase,
-  resolve: MFunctionType = mFallback,
-): string {
-  switch (phase) {
-    case "loading":
-      return resolve(msg("Loading messages..."));
-    case "syncing":
-      return resolve(msg("Syncing messages..."));
-    case "offline":
-      return resolve(msg("Messages are offline"));
-    case "failed":
-      return resolve(msg("Could not sync messages"));
   }
 }
 
 export interface EnvironmentThreadState {
   readonly data: Option.Option<OrchestrationV2ThreadProjection>;
   readonly status: EnvironmentThreadStatus;
-  readonly error: Option.Option<string>;
+  readonly error: Option.Option<ThreadSyncError>;
   /**
    * Errors here are thread/history-local and must not be promoted into the environment
    * disconnect path.

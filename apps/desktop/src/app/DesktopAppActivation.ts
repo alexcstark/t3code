@@ -1,18 +1,22 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
-import { pipe } from "effect/Function";
+// oxlint-disable effecttsgo/node-builtin-import -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
+import * as Function from "effect/Function";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 
 import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
-} from "@t3tools/contracts";
-import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
+} from "@t3tools/contracts/desktopAppActivation";
+import {
+  MACOS_SOCKET_RECLAIM_INTERVAL_MS,
+  resolveDesktopAppControlAddress,
+} from "@t3tools/shared/desktopAppControl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -106,6 +110,7 @@ function closeServer(server: NodeNet.Server): Promise<void> {
 }
 
 export async function startDesktopAppControlServer(input: {
+  readonly platform: NodeJS.Platform;
   readonly address: string;
   readonly directory: string | null;
   readonly userId: number | undefined;
@@ -152,7 +157,7 @@ export async function startDesktopAppControlServer(input: {
       }
 
       if (!isDesktopAppActivationRequest(parsed)) {
-        pipe(
+        Function.pipe(
           requestIdFromUnknown(parsed),
           (requestId) => invalidResponse(requestId, "The desktop app request is invalid."),
           finish,
@@ -219,10 +224,12 @@ export async function startDesktopAppControlServer(input: {
     ({ server, inode } = await bindUnix(input.directory, "take-over"));
   }
 
-  let closed = false;
+  const controller = new AbortController();
+  const { signal } = controller;
   const reclaimOnce = async () => {
     // Replacing an existing socket would let two apps trade the path indefinitely.
-    if (closed || input.directory === null || (await inodeAt(input.address)) !== null) return;
+    if (signal.aborted || input.directory === null || (await inodeAt(input.address)) !== null)
+      return;
     if (await prepareUnixDirectory({ directory: input.directory, userId: input.userId })) {
       // Directory watches follow inodes, so recreate the watch after directory replacement.
       watchDirectory(input.directory);
@@ -246,6 +253,8 @@ export async function startDesktopAppControlServer(input: {
   };
   let watcher: NodeFS.FSWatcher | null = null;
   const watchDirectory = (directory: string) => {
+    // Closing a directory watch can block Electron's main thread on the macOS FSEvents daemon.
+    if (input.platform === "darwin") return;
     watcher?.close();
     watcher = null;
     try {
@@ -257,17 +266,29 @@ export async function startDesktopAppControlServer(input: {
       input.onReclaimError(error);
     }
   };
+  const checkSocket = async () => {
+    while (!signal.aborted) {
+      await reclaim().catch(input.onReclaimError);
+      if (input.platform !== "darwin") return;
+      await NodeTimersPromises.setTimeout(MACOS_SOCKET_RECLAIM_INTERVAL_MS, undefined, {
+        signal,
+        ref: false,
+      });
+    }
+  };
   if (input.directory !== null) {
     watchDirectory(input.directory);
     // Catch a removal that happened before the watcher started.
-    reclaim().catch(input.onReclaimError);
+    void checkSocket().catch((error) => {
+      if (!signal.aborted) input.onReclaimError(error);
+    });
   }
 
   return {
     reclaim,
     close: async () => {
-      if (closed) return;
-      closed = true;
+      if (signal.aborted) return;
+      controller.abort();
       // Reclaim can replace the watcher; close it afterward.
       await pendingReclaim;
       watcher?.close();
@@ -287,10 +308,7 @@ export class DesktopAppActivation extends Context.Service<
   DesktopAppActivation,
   {
     readonly start: Effect.Effect<void, DesktopAppActivationStartError, Scope.Scope>;
-    readonly setRendererReady: (
-      ready: boolean,
-      webContents: Electron.WebContents,
-    ) => Effect.Effect<void>;
+    readonly setRendererReady: (ready: boolean) => Effect.Effect<void>;
     readonly complete: (response: DesktopAppActivationResponse) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/app/DesktopAppActivation") {}
@@ -304,9 +322,7 @@ export const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const path = yield* Path.Path;
   const userId = yield* HostProcess.UserId;
-  const context = yield* Effect.context<never>();
-  const runPromise = Effect.runPromiseWith(context);
-  const runSync = Effect.runSyncWith(context);
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const address = resolveDesktopAppControlAddress({
     stateDir: path.resolve(desktopEnvironment.stateDir),
     platform: desktopEnvironment.platform,
@@ -314,13 +330,8 @@ export const make = Effect.gen(function* () {
     userId,
     joinPath: path.join,
   });
-  // Every window's renderer can open projects; requests go to the main
-  // (most recently focused) window when its renderer is ready.
-  const readyRenderers = new Map<Electron.WebContents, () => void>();
-  let activeRequest: {
-    readonly requestId: string;
-    readonly renderer: Electron.WebContents;
-  } | null = null;
+  let registeredWebContents: Electron.WebContents | null = null;
+  let detachRendererListeners: (() => void) | null = null;
 
   const broker = new DesktopAppActivationBroker({
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
@@ -333,34 +344,11 @@ export const make = Effect.gen(function* () {
     },
   });
 
-  const pickRenderer = (): Electron.WebContents | null => {
-    const main = runSync(electronWindow.main);
-    if (Option.isSome(main) && readyRenderers.has(main.value.webContents)) {
-      return main.value.webContents;
-    }
-    return readyRenderers.keys().next().value ?? null;
-  };
-
-  const registerReadyRenderers = () => {
-    if (readyRenderers.size === 0) return;
-    broker.registerRenderer((request) => {
-      const webContents = pickRenderer();
-      if (webContents === null) throw new Error("No desktop renderer is ready.");
-      activeRequest = { requestId: request.requestId, renderer: webContents };
-      webContents.send(DESKTOP_APP_ACTIVATION_REQUEST_CHANNEL, request);
-    });
-  };
-
-  const removeRenderer = (webContents: Electron.WebContents) => {
-    const detach = readyRenderers.get(webContents);
-    if (detach === undefined) return;
-    detach();
-    readyRenderers.delete(webContents);
-    if (activeRequest?.renderer === webContents || readyRenderers.size === 0) {
-      activeRequest = null;
-      broker.clearRenderer();
-      registerReadyRenderers();
-    }
+  const clearRegisteredRenderer = () => {
+    detachRendererListeners?.();
+    detachRendererListeners = null;
+    registeredWebContents = null;
+    broker.clearRenderer();
   };
 
   return DesktopAppActivation.of({
@@ -369,12 +357,10 @@ export const make = Effect.gen(function* () {
         try: () =>
           startDesktopAppControlServer({
             ...address,
+            platform: desktopEnvironment.platform,
             userId,
             handle: (request) => broker.request(request),
-            cancel: (requestId) => {
-              if (activeRequest?.requestId === requestId) activeRequest = null;
-              broker.cancel(requestId);
-            },
+            cancel: (requestId) => broker.cancel(requestId),
             onReclaimError: (cause) =>
               void runPromise(
                 logWarning("failed to restore the desktop app control socket", { cause }),
@@ -390,37 +376,42 @@ export const make = Effect.gen(function* () {
           Effect.ensuring(Effect.sync(() => broker.close())),
         ),
     ).pipe(Effect.asVoid),
-    setRendererReady: Effect.fn("DesktopAppActivation.setRendererReady")(function* (
-      ready: boolean,
-      webContents: Electron.WebContents,
-    ) {
-      yield* Effect.void;
-      if (!ready || webContents.isDestroyed()) {
-        removeRenderer(webContents);
+    setRendererReady: Effect.fn("DesktopAppActivation.setRendererReady")(function* (ready) {
+      if (!ready) {
+        clearRegisteredRenderer();
         return;
       }
-      if (!readyRenderers.has(webContents)) {
-        const onUnavailable = () => removeRenderer(webContents);
+      const main = yield* electronWindow.main;
+      if (Option.isNone(main)) return;
+      const webContents = main.value.webContents;
+      if (webContents.isDestroyed()) return;
+
+      if (registeredWebContents !== webContents) {
+        clearRegisteredRenderer();
+        registeredWebContents = webContents;
+        const onUnavailable = () => clearRegisteredRenderer();
         const onNavigation = (
           event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
         ) => {
-          if (event.isMainFrame && !event.isSameDocument) removeRenderer(webContents);
+          if (event.isMainFrame && !event.isSameDocument) clearRegisteredRenderer();
         };
         webContents.on("did-start-navigation", onNavigation);
+        webContents.on("render-process-gone", onUnavailable);
         webContents.once("destroyed", onUnavailable);
-        readyRenderers.set(webContents, () => {
+        detachRendererListeners = () => {
           webContents.removeListener("did-start-navigation", onNavigation);
+          webContents.removeListener("render-process-gone", onUnavailable);
           webContents.removeListener("destroyed", onUnavailable);
-        });
+        };
       }
-      registerReadyRenderers();
+
+      broker.registerRenderer((request) => {
+        webContents.send(DESKTOP_APP_ACTIVATION_REQUEST_CHANNEL, request);
+      });
     }),
     // The IPC handler owns the activation-completion span.
     complete: Effect.fnUntraced(function* (response) {
-      return yield* Effect.sync(() => {
-        if (activeRequest?.requestId === response.requestId) activeRequest = null;
-        broker.complete(response);
-      });
+      return yield* Effect.sync(() => broker.complete(response));
     }),
   });
 });

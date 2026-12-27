@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
-import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts";
+import { DEFAULT_SYSTEM_PROMPT_CONTENT, type SystemPrompt } from "@t3tools/contracts/systemPrompts";
 import { useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -27,14 +27,14 @@ export function ThreadSystemPromptPicker(props: {
   return (
     <>
       <Menu
-        accessibilityLabel={gt("System prompt")}
-        title={gt("System prompt")}
+        accessibilityLabel={gt`System prompt`}
+        title={gt`System prompt`}
         actions={[
           ...(props.onChange
             ? [
                 {
                   id: "default",
-                  title: gt("T3 default"),
+                  title: gt`T3 default`,
                   state: props.selected === null ? ("on" as const) : ("off" as const),
                   attributes: { disabled: props.disabled },
                 },
@@ -46,8 +46,8 @@ export function ThreadSystemPromptPicker(props: {
                 })),
               ]
             : []),
-          { id: "view", title: gt("View prompt") },
-          ...(props.onChange ? [{ id: "manage", title: gt("Manage prompts") }] : []),
+          { id: "view", title: gt`View prompt` },
+          ...(props.onChange ? [{ id: "manage", title: gt`Manage prompts` }] : []),
         ]}
         onPressAction={({ nativeEvent }) => {
           if (nativeEvent.event === "view") {
@@ -66,7 +66,7 @@ export function ThreadSystemPromptPicker(props: {
         <View className="min-h-10 justify-center px-3 py-2">
           <AppText numberOfLines={1} className="text-sm text-foreground-muted">
             <T>System prompt: </T>
-            {props.selected?.name ?? gt("T3 default")}
+            {props.selected?.name ?? gt`T3 default`}
           </AppText>
         </View>
       </Menu>
@@ -82,9 +82,9 @@ export function ThreadSystemPromptPicker(props: {
         >
           <View className="flex-row items-center justify-between px-4 py-3">
             <AppText className="flex-1 text-lg text-foreground">
-              {props.selected?.name ?? gt("T3 default")}
+              {props.selected?.name ?? gt`T3 default`}
             </AppText>
-            <Button label={gt("Done")} tone="text" onPress={() => setViewing(false)} />
+            <Button label={gt`Done`} tone="text" onPress={() => setViewing(false)} />
           </View>
           <ScrollView contentContainerClassName="px-4 pb-6">
             <AppText selectable className="text-sm text-foreground">

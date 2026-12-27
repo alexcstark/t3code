@@ -1,10 +1,10 @@
 import { T, useGT } from "gt-react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 
 import { isElectron } from "../../env";
 import { useEnvironmentAutomations } from "../../state/automations";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { ThreadAutomationsPanel } from "../chat/ThreadAutomationsPanel";
 import { ThreadRowLeadingStatus } from "../ThreadStatusIndicators";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -30,7 +30,7 @@ interface AutomatedThread {
 export function AutomationsPage() {
   const gt = useGT();
   const environments = useEnvironmentAutomations();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const projects = useProjects();
 
   const automatedThreads = (() => {
@@ -67,7 +67,7 @@ export function AutomationsPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron} className="h-auto">
-          <WorkspaceBreadcrumb ariaLabel={gt("Automations breadcrumb")} className="min-w-0 py-2">
+          <WorkspaceBreadcrumb ariaLabel={gt`Automations breadcrumb`} className="min-w-0 py-2">
             <WorkspaceBreadcrumbItem current>
               <h1>
                 <T>Automations</T>
@@ -80,13 +80,7 @@ export function AutomationsPage() {
           <WorkspacePageContainer width="readable" className="gap-4">
             {unavailable.length > 0 ? (
               <p className="text-xs text-muted-foreground">
-                {gt(
-                  "Not showing automations from {environments} until {count, plural, one {it reconnects} other {they reconnect}}.",
-                  {
-                    environments: unavailable.map((env) => env.label).join(", "),
-                    count: unavailable.length,
-                  },
-                )}
+                {gt`Waiting for these environments to reconnect. ${{ environments: unavailable.map((env) => env.label).join(", ") }}.`}
               </p>
             ) : null}
 
@@ -138,7 +132,7 @@ export function AutomationsPage() {
                           {[projectTitle, automated.environmentLabel]
                             .filter((part) => part !== undefined)
                             .join(" · ")}
-                          {thread ? "" : gt(" · thread unavailable")}
+                          {thread ? "" : gt` · thread unavailable`}
                         </span>
                       </div>
                     </Link>

@@ -1,14 +1,16 @@
+import { use } from "react";
+import { WORKING_PLAN_LIMITS } from "@t3tools/contracts/orchestrationV2";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { WORKING_PLAN_LIMITS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
-import { useGT } from "gt-react-native";
-import { m } from "../../i18n/messages";
-import { use, useRef, useState, type ReactNode } from "react";
+import { useMessages, useGT } from "gt-react-native";
+
+import { useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -16,7 +18,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { WorkingPlanImportContext } from "./WorkingPlanInspector";
+import { WorkingPlanImportContext } from "./working-plan-import";
 import { CopyTextButton } from "./CopyTextButton";
 
 export function ProposedPlanCard(props: {
@@ -25,6 +27,7 @@ export function ProposedPlanCard(props: {
   readonly markdown: string;
   readonly renderMarkdown: (text: string) => ReactNode;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const workingPlanImport = use(WorkingPlanImportContext);
   const canWrite = useAtomValue(projectEnvironment.writeFile.permissionAtom(props.environmentId));
@@ -38,7 +41,7 @@ export function ProposedPlanCard(props: {
     const relativePath = path.trim();
     if (!canWrite || !props.workspaceRoot || inFlight.current) return;
     if (!relativePath) {
-      Dialog.alert(gt("Enter a workspace path"));
+      Dialog.alert(gt`Enter a workspace path`);
       return;
     }
     inFlight.current = true;
@@ -52,10 +55,10 @@ export function ProposedPlanCard(props: {
       setSaving(false);
     });
     if (result._tag === "Success") {
-      Dialog.alert(gt("Plan saved to workspace"), result.value.relativePath);
+      Dialog.alert(gt`Plan saved to workspace`, result.value.relativePath);
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      Dialog.alert(gt("Could not save plan"), errorDisplayMessage(error, m) ?? String(error));
+      Dialog.alert(gt`Could not save plan`, errorDisplayMessage(error, m) ?? String(error));
     }
   };
 
@@ -63,15 +66,15 @@ export function ProposedPlanCard(props: {
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="flex-row items-center gap-2">
         <Text accessibilityRole="header" className="flex-1 font-t3-bold text-base text-foreground">
-          {proposedPlanTitle(props.markdown) ?? gt("Proposed plan")}
+          {proposedPlanTitle(props.markdown) ?? gt`Proposed plan`}
         </Text>
-        <CopyTextButton accessibilityLabel={gt("Copy plan")} text={contents} />
+        <CopyTextButton accessibilityLabel={gt`Copy plan`} text={contents} />
       </View>
       {props.renderMarkdown(stripDisplayedPlanMarkdown(props.markdown))}
       <View className="flex-row flex-wrap gap-2">
         {workingPlanImport && (
           <Button
-            label={workingPlanImport.hasPlan ? gt("Open working plan") : gt("Use as working plan")}
+            label={workingPlanImport.hasPlan ? gt`Open working plan` : gt`Use as working plan`}
             disabled={
               !workingPlanImport.hasPlan && props.markdown.length > WORKING_PLAN_LIMITS.notes
             }
@@ -79,18 +82,16 @@ export function ProposedPlanCard(props: {
           />
         )}
         <Button
-          label={saving ? gt("Saving...") : gt("Save to workspace")}
+          label={saving ? gt`Saving...` : gt`Save to workspace`}
           tone="secondary"
           disabled={!canWrite || !props.workspaceRoot || saving}
           onPress={() =>
             Dialog.prompt({
-              title: gt("Save plan to workspace"),
+              title: gt`Save plan to workspace`,
               // The write replaces an existing file, and the RPC has no create-only mode.
-              message: gt(
-                "Enter a path relative to the thread's workspace. A file already at that path is replaced.",
-              ),
+              message: gt`Enter a path relative to the thread's workspace. A file already at that path is replaced.`,
               initialValue: lastPath,
-              confirmText: gt("Save", { $context: "verb, confirm button" }),
+              confirmText: gt({ context: "verb, confirm button" })`Save`,
               onConfirm: (path) => void save(path),
             })
           }

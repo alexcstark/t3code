@@ -6,11 +6,11 @@ import {
   DesktopSnapShotShortcutAvailability,
   DesktopSnapShotState,
   DesktopSnapShotSetupAction,
-  SnapShotShortcut,
   DesktopCaptureConfigRequest,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigApplied,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import { SnapShotShortcut } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -35,15 +35,15 @@ class SnapShotIpcUnauthorizedSenderError extends Schema.TaggedError<SnapShotIpcU
 
 const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTrustedSender")(
   function* (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) {
-    if (event === undefined) {
+    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      event === undefined ||
+      Option.isNone(main) ||
+      main.value.webContents.id !== event.sender.id
+    ) {
       return yield* new SnapShotIpcUnauthorizedSenderError();
     }
-    // Any registered app window may call; preview/splash renderers never register.
-    const window = yield* (yield* ElectronWindow.ElectronWindow).forWebContentsId(event.sender.id);
-    if (Option.isNone(window)) {
-      return yield* new SnapShotIpcUnauthorizedSenderError();
-    }
-    return window.value;
+    return main.value;
   },
 );
 
@@ -60,7 +60,7 @@ function snapShotScreenFrame(
   };
 }
 
-export function snapShotRelativeFrame(
+function snapShotRelativeFrame(
   frame: DesktopSnapShotAnimationDestination["viewportFrame"],
   bounds: Electron.Rectangle,
   zoom: number,

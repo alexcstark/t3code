@@ -1,5 +1,6 @@
 import { useGT } from "gt-react-native";
-import type { EnvironmentId, ServerSettingsPatch } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -38,10 +39,7 @@ export function useSettingsWriter() {
         const error = squashAtomCommandFailure(result);
         return {
           saved: false,
-          failure: gt("{environment}: {error}", {
-            environment: label,
-            error: error instanceof Error ? error.message : String(error),
-          }),
+          failure: gt`${{ environment: label }}: ${{ error: error instanceof Error ? error.message : String(error) }}`,
         };
       }),
     );
@@ -49,7 +47,7 @@ export function useSettingsWriter() {
       outcome.failure === null ? [] : [outcome.failure],
     );
     if (failures.length > 0) {
-      Dialog.alert(gt("Could not save settings"), failures.join("\n\n"));
+      Dialog.alert(gt`Could not save settings`, failures.join("\n\n"));
     }
     return outcomes.every((outcome) => outcome.saved);
   };

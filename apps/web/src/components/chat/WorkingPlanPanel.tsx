@@ -1,15 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
+import { CommandId, type RunId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   WORKING_PLAN_LIMITS,
-  type RunId,
-  type ScopedThreadRef,
   type WorkingPlan,
   type WorkingPlanContent,
   type WorkingPlanDelivery,
   type WorkingPlanStep,
-} from "@t3tools/contracts";
-import type { CreateThreadInput } from "@t3tools/client-runtime/operations";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -25,8 +24,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { randomUUID } from "~/lib/utils";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { threadEnvironment } from "~/state/threads";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
@@ -39,7 +36,12 @@ export interface WorkingPlanPanelProps {
   readonly targetRunId: RunId | null;
   readonly canEdit: boolean;
   readonly ready: boolean;
-  readonly draftThread?: CreateThreadInput | undefined;
+  readonly draftThread?:
+    | Omit<
+        Extract<OrchestrationV2Command, { type: "thread.create" }>,
+        "commandId" | "type" | "createdBy" | "creationSource"
+      >
+    | undefined;
 }
 
 export function WorkingPlanPanel({
@@ -57,7 +59,9 @@ export function WorkingPlanPanel({
   const dispatch = useAtomCommand(orchestrationEnvironment.v2.workingPlanCommand, {
     reportFailure: false,
   });
-  const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
+  const createThread = useAtomCommand(orchestrationEnvironment.v2.dispatchCommand, {
+    reportFailure: false,
+  });
   const permitted = useAtomValue(
     orchestrationEnvironment.v2.workingPlanCommand.permissionAtom(threadRef.environmentId),
   );
@@ -78,6 +82,9 @@ export function WorkingPlanPanel({
           environmentId: target.environmentId,
           input: {
             ...draftThread,
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
             commandId: CommandId.make(`working-plan-thread:${target.threadId}`),
           },
         });
@@ -160,8 +167,8 @@ export function WorkingPlanPanel({
   const deliveryPending = sending || isRunDeliveryPending;
   const currentRevisionSent = activeDelivery === "sent" && status === "saved";
   const fields = [
-    { key: "goal", label: gt("Goal"), maxLength: WORKING_PLAN_LIMITS.goal },
-    { key: "summary", label: gt("Where we left off"), maxLength: WORKING_PLAN_LIMITS.summary },
+    { key: "goal", label: gt`Goal`, maxLength: WORKING_PLAN_LIMITS.goal },
+    { key: "summary", label: gt`Where we left off`, maxLength: WORKING_PLAN_LIMITS.summary },
   ] as const;
 
   return (
@@ -184,9 +191,7 @@ export function WorkingPlanPanel({
           <h3 className="text-sm font-medium">
             <T>Next step</T>
           </h3>
-          <p className="text-sm text-muted-foreground">
-            {nextStep?.text ?? gt("No upcoming step")}
-          </p>
+          <p className="text-sm text-muted-foreground">{nextStep?.text ?? gt`No upcoming step`}</p>
         </section>
         <section className="space-y-2">
           <h3 className="text-sm font-medium">
@@ -200,7 +205,7 @@ export function WorkingPlanPanel({
                 className="flex flex-wrap items-center gap-1 rounded-md px-1 py-0.5 data-current:bg-primary/10"
               >
                 <Checkbox
-                  aria-label={gt("Complete step")}
+                  aria-label={gt`Complete step`}
                   checked={step.status === "completed"}
                   disabled={!canEdit}
                   onCheckedChange={(checked) =>
@@ -209,7 +214,7 @@ export function WorkingPlanPanel({
                 />
                 <div className="min-w-20 flex-1">
                   <Input
-                    aria-label={gt("Step")}
+                    aria-label={gt`Step`}
                     size="sm"
                     maxLength={WORKING_PLAN_LIMITS.stepText}
                     value={step.text}
@@ -228,7 +233,7 @@ export function WorkingPlanPanel({
                       <Button
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={gt("Start step")}
+                        aria-label={gt`Start step`}
                         onClick={() => updateStep({ ...step, status: "in_progress" })}
                       >
                         <Play />
@@ -237,7 +242,7 @@ export function WorkingPlanPanel({
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={gt("Move step up")}
+                      aria-label={gt`Move step up`}
                       disabled={index === 0}
                       onClick={() =>
                         edit({ steps: moveWorkingPlanStep(content.steps, index, index - 1) })
@@ -248,7 +253,7 @@ export function WorkingPlanPanel({
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={gt("Move step down")}
+                      aria-label={gt`Move step down`}
                       disabled={index === content.steps.length - 1}
                       onClick={() =>
                         edit({ steps: moveWorkingPlanStep(content.steps, index, index + 1) })
@@ -259,7 +264,7 @@ export function WorkingPlanPanel({
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={gt("Remove step")}
+                      aria-label={gt`Remove step`}
                       onClick={() =>
                         edit({ steps: content.steps.filter((item) => item.id !== step.id) })
                       }
@@ -281,8 +286,8 @@ export function WorkingPlanPanel({
             >
               <div className="min-w-0 flex-1">
                 <Input
-                  placeholder={gt("New step")}
-                  aria-label={gt("New step")}
+                  placeholder={gt`New step`}
+                  aria-label={gt`New step`}
                   size="sm"
                   maxLength={WORKING_PLAN_LIMITS.stepText}
                   value={newStep}
@@ -329,12 +334,12 @@ export function WorkingPlanPanel({
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span role="status">
             {status === "conflict"
-              ? gt("The saved plan changed while you were editing.")
+              ? gt`The saved plan changed while you were editing.`
               : status === "failed"
-                ? gt("Could not save plan")
+                ? gt`Could not save plan`
                 : status === "saved"
-                  ? gt("Saved to this thread")
-                  : gt("Saving…")}
+                  ? gt`Saved to this thread`
+                  : gt`Saving…`}
           </span>
           {status === "conflict" && canEdit ? (
             <div className="flex gap-1">
@@ -358,10 +363,10 @@ export function WorkingPlanPanel({
                 onClick={() => void send()}
               >
                 {deliveryPending
-                  ? gt("Sending…")
+                  ? gt`Sending…`
                   : currentRevisionSent
-                    ? gt("Sent to agent")
-                    : gt("Send plan update now")}
+                    ? gt`Sent to agent`
+                    : gt`Send plan update now`}
               </Button>
             )
           )}
@@ -369,8 +374,8 @@ export function WorkingPlanPanel({
         {saved && !currentRevisionSent && !deliveryPending && (
           <p>
             {deliveryFailed || delivery?.status === "next_turn"
-              ? gt("Will be included on the next turn")
-              : gt("Uses latest plan on next turn")}
+              ? gt`Will be included on the next turn`
+              : gt`Uses latest plan on next turn`}
           </p>
         )}
       </footer>
