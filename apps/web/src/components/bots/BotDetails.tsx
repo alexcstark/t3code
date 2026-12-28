@@ -1,3 +1,4 @@
+import { useProjects } from "~/state/entities";
 import { useBotResult } from "./useBotResult";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
@@ -5,6 +6,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure, ThreadStructureThread } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
   BOT_MEMORY_LIMIT,
   BOT_MEMORY_MAX_LENGTH,
   type EnvironmentId,
@@ -22,6 +24,7 @@ import {
   CircleAlert,
   Clock3,
   GitFork,
+  GitBranch,
   Pause,
   Pencil,
   Play,
@@ -52,6 +55,7 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { BotAvatar, BotFields } from "./BotAvatar";
 
+const BotGitDialog = lazy(() => import("./BotGitDialog"));
 const RoutineEditor = lazy(() => import("./RoutineEditor"));
 type Bot = NonNullable<ThreadStructureThread["bot"]>;
 type Edit = { bot: Bot; title: string; field: "profile" | number };
@@ -311,6 +315,11 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [editor, setEditor] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
+  const [gitOpen, setGitOpen] = useState(false);
+  const canUseGit = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
+  const project = useProjects().find(
+    (p) => p.id === thread.projectId && p.environmentId === environmentId,
+  );
   const [workspace, setWorkspace] = useState(false);
   const edit = (field: Edit["field"]) => setEditor({ field, bot, title: thread.title });
   const save = async (profile: ThreadBotProfile | null, title?: string) => {
@@ -321,7 +330,21 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
       input: {
         threadId: thread.id,
         ...(title === undefined ? {} : { title }),
-        botUpdate: { expectedRevision: editor?.bot.revision ?? bot.revision, profile },
+        botUpdate: {
+          expectedRevision: editor?.bot.revision ?? bot.revision,
+          profile:
+            profile && bot.link
+              ? {
+                  ...profile,
+                  link: {
+                    ...bot.link,
+                    sharedMemories: bot.link.sharedMemories.filter((memory) =>
+                      profile.memories.includes(memory),
+                    ),
+                  },
+                }
+              : profile,
+        },
       },
     });
     setBusy(false);
@@ -446,6 +469,20 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
           </Button>
         ) : null}
       </section>
+      {canOperate &&
+      canUseGit &&
+      project &&
+      environment?.serverConfig?.environment.capabilities.botDefinitions ? (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setGitOpen(true)}>
+          <GitBranch />
+          {gt("Manage in Git")}
+        </Button>
+      ) : null}
+      {gitOpen && project ? (
+        <Suspense fallback={null}>
+          <BotGitDialog thread={thread} project={project} close={() => setGitOpen(false)} />
+        </Suspense>
+      ) : null}
       <Routines environmentId={environmentId} thread={thread} bot={bot} />
       {jobs.length > 0 ? (
         <section className="space-y-3 px-4 py-4">

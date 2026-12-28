@@ -269,6 +269,7 @@ export const make = Effect.gen(function* () {
       threadProjectFromScratch: true,
       threadGroups: true,
       threadBots: true,
+      botDefinitions: true,
       threadTitleRegeneration: true,
       commandOutputStreaming: true,
       threadVisitedTracking: true,

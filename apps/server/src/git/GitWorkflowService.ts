@@ -4,6 +4,10 @@ import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 
 import {
+  type BotRepository as BotRepositoryInput,
+  type BotCatalog,
+  type PublishBotInput,
+  type PublishedBot,
   GitManagerError,
   GitCommandError,
   type VcsSwitchRefInput,
@@ -30,6 +34,7 @@ import {
 } from "@t3tools/contracts";
 
 import { trimAsciiWhitespace } from "@t3tools/contracts";
+import * as BotRepository from "./botRepository.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -38,6 +43,12 @@ import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
   {
+    readonly listBotDefinitions: (
+      input: BotRepositoryInput,
+    ) => Effect.Effect<BotCatalog, GitManagerServiceError>;
+    readonly publishBotDefinition: (
+      input: PublishBotInput,
+    ) => Effect.Effect<PublishedBot, GitManagerServiceError>;
     readonly repositoryRoot: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
     readonly hasCommit: (input: {
       readonly cwd: string;
@@ -290,7 +301,9 @@ export const make = Effect.gen(function* () {
     (input: Input) =>
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
+  const bots = yield* BotRepository.make;
   return GitWorkflowService.of({
+    ...bots,
     repositoryRoot: Effect.fn("GitWorkflowService.repositoryRoot")(function (cwd) {
       return registry.detect({ cwd }).pipe(
         Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),
