@@ -144,6 +144,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     return (
       source &&
       shell.environmentId === environmentId &&
+      shell.projectId === project.id &&
       source.projectId === repository &&
       source.branch === branch &&
       source.id === remote?.definition.id

@@ -75,6 +75,7 @@ function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
 export function BotList({
   bots,
   activeKey,
+  revealRef,
   onOpen,
   onNew,
   onContextMenu,
@@ -83,6 +84,7 @@ export function BotList({
 }: Navigation & {
   bots: readonly EnvironmentThreadShell[];
   activeKey: string | null;
+  revealRef: (row: HTMLElement | null, threadKey: string) => (() => void) | undefined;
   onNew: () => void;
   canCreate: boolean;
   onContextMenu: (ref: ScopedThreadRef, position: { x: number; y: number }) => void;
@@ -126,6 +128,7 @@ export function BotList({
                   render={
                     <button
                       type="button"
+                      ref={activeKey === key ? (row) => revealRef(row, key) : undefined}
                       data-thread-key={key}
                       aria-current={activeKey === key ? "page" : undefined}
                       onClick={() => onOpen(ref)}

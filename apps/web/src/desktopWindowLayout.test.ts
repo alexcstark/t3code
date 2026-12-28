@@ -9,13 +9,13 @@ const projectKeyByProjectRef = new Map([
 
 function visibleIn(
   view: DesktopWindowLayoutView,
-  threads: ReadonlyArray<readonly [threadKey: string, projectRef: string]>,
+  threads: ReadonlyArray<readonly [threadKey: string, projectRef: string, isBot?: boolean]>,
   scopedProjectKeys: ReadonlySet<string> | null = null,
 ) {
   const filter = createWindowThreadFilter({ view, projectKeyByProjectRef, scopedProjectKeys });
   return filter === null
     ? null
-    : threads.filter(([key, ref]) => filter(key, ref)).map(([key]) => key);
+    : threads.filter(([key, ref, isBot = false]) => filter(key, ref, isBot)).map(([key]) => key);
 }
 
 const threads = [
@@ -80,19 +80,18 @@ describe("createWindowThreadFilter", () => {
     },
   );
 
-  it("shows a moved thread even outside the window's project scope", () => {
+  it("lets moved threads bypass the project filter but keeps bots in their project", () => {
     const layout = {
       windows: [
         { id: "home", projectScopeKeys: [] },
         { id: "second", projectScopeKeys: ["alpha"] },
       ],
-      assignments: { "env:b1": "second" },
+      assignments: { "env:b1": "second", "env:bot": "second" },
     };
-    expect(visibleIn({ windowId: "second", layout }, threads, new Set(["env:alpha"]))).toEqual([
-      "env:a1",
-      "env:a2",
-      "env:b1",
-    ]);
+    const rows = [...threads, ["env:bot", "env:beta", true]] as const;
+    const view = { windowId: "second", layout };
+    expect(visibleIn(view, rows, new Set(["env:alpha"]))).toEqual(["env:a1", "env:a2", "env:b1"]);
+    expect(visibleIn(view, rows, null)).toContain("env:bot");
   });
 
   it("falls back to every thread when the layout does not know this window", () => {
