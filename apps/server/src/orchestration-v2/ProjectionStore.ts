@@ -7,6 +7,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import type {
+  ThreadBotProfile,
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -1883,6 +1884,13 @@ const linkCardStillAsks = (
   latestUserAuthoredMessageAt === null ||
   !DateTime.isGreaterThan(latestUserAuthoredMessageAt, item.startedAt ?? item.updatedAt);
 
+function botSummary(bot: ThreadBotProfile) {
+  const { avatar, paused, link } = bot;
+  if (!link) return { avatar, paused };
+  const { projectId, branch, id } = link;
+  return { avatar, paused, source: { projectId, branch, id } };
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -2047,14 +2055,7 @@ export function threadShellFromProjection(
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
-    ...(projection.thread.bot
-      ? {
-          botSummary: {
-            avatar: projection.thread.bot.avatar,
-            paused: projection.thread.bot.paused,
-          },
-        }
-      : {}),
+    ...(projection.thread.bot ? { botSummary: botSummary(projection.thread.bot) } : {}),
     ...(projection.thread.group === undefined ? {} : { group: projection.thread.group }),
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
@@ -2357,14 +2358,7 @@ function shellFromState(input: {
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
-    ...(input.state.thread.bot
-      ? {
-          botSummary: {
-            avatar: input.state.thread.bot.avatar,
-            paused: input.state.thread.bot.paused,
-          },
-        }
-      : {}),
+    ...(input.state.thread.bot ? { botSummary: botSummary(input.state.thread.bot) } : {}),
     ...(input.state.thread.group === undefined ? {} : { group: input.state.thread.group }),
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,

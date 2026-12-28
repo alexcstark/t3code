@@ -1,5 +1,6 @@
+import { useBotModel } from "./useBotModel";
+import { useEnvironment } from "~/state/environments";
 import { useBotResult } from "./useBotResult";
-import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type {
@@ -8,22 +9,19 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useGT } from "gt-react";
 import { ChevronDown, ChevronRight, CircleDashed, Plus } from "lucide-react";
-import { useState } from "react";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useState, lazy, Suspense } from "react";
 import { cn, newThreadId } from "~/lib/utils";
-import { providerInstanceEntriesFor } from "~/providerInstances";
-import { serverEnvironment, EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { hasUnseenCompletion } from "../Sidebar.logic";
-import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -36,6 +34,8 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { BotAvatar, BotFields } from "./BotAvatar";
+
+const BotGitDialog = lazy(() => import("./BotGitDialog"));
 
 interface Navigation {
   readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
@@ -190,6 +190,7 @@ export function BotSetup({
   onClose: () => void;
 }) {
   const gt = useGT();
+  const [gitOpen, setGitOpen] = useState(false);
   const [choice, setChoice] = useState(() => {
     const initial =
       (preferred && projects.find((p) => projectKey(p) === projectKey(preferred))) || projects[0];
@@ -197,6 +198,10 @@ export function BotSetup({
   });
   const project = projects.find((p) => projectKey(p) === choice);
   const environmentId = thread?.environmentId ?? project?.environmentId;
+  const gitEnabled =
+    useEnvironment(environmentId ?? null)?.serverConfig?.environment.capabilities.botDefinitions ===
+    true;
+  const canUseGit = useEnvironmentScope(environmentId ?? null, AuthSourceControlWriteScope);
   const [name, setName] = useState(thread?.title ?? "");
   const [avatar, setAvatar] = useState(1);
   const [instructions, setInstructions] = useState("");
@@ -229,6 +234,12 @@ export function BotSetup({
     setBusy(false);
     if (succeeded(result)) finish();
   };
+  if (gitOpen && project)
+    return (
+      <Suspense fallback={null}>
+        <BotGitDialog project={project} thread={null} close={onClose} openThread={onOpen} />
+      </Suspense>
+    );
   return (
     <Dialog
       open
@@ -274,6 +285,11 @@ export function BotSetup({
           </div>
         </DialogPanel>
         <DialogFooter>
+          {!thread && project && permitted && gitEnabled && canUseGit ? (
+            <Button variant="outline" disabled={busy} onClick={() => setGitOpen(true)}>
+              {gt("Import from Git")}
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             {gt("Cancel")}
           </Button>
@@ -322,15 +338,7 @@ function CreateBotButton({
   onCreate: (selection: EnvironmentThreadShell["modelSelection"]) => Promise<void>;
 }) {
   const gt = useGT();
-  const settings = useEnvironmentSettings(project.environmentId);
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(project.environmentId)) ??
-    EMPTY_SERVER_PROVIDERS;
-  const selection = scheduledTaskDefaultModel(
-    settings,
-    project,
-    providerInstanceEntriesFor(providers, settings, project.id),
-  );
+  const selection = useBotModel(project);
   return selection ? (
     <Button disabled={disabled} onClick={() => void onCreate(selection)}>
       {gt("Create bot")}

@@ -3298,6 +3298,8 @@ export const layerWsRpc = (
                 }),
               ),
           ),
+        [WS_METHODS.gitListBotDefinitions]: (input) => gitWorkflow.listBotDefinitions(input),
+        [WS_METHODS.gitPublishBotDefinition]: (input) => gitWorkflow.publishBotDefinition(input),
         [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
         [WS_METHODS.gitPreparePullRequestThread]: (input) =>
           (input.mode === "local"

@@ -1,3 +1,4 @@
+import { BotRepository, BotCatalog, PublishBotInput, PublishedBot } from "./botDefinitions.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -544,6 +545,8 @@ export const WS_METHODS = {
   vcsInit: "vcs.init",
 
   gitRunStackedAction: "git.runStackedAction",
+  gitListBotDefinitions: "git.listBotDefinitions",
+  gitPublishBotDefinition: "git.publishBotDefinition",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
 
@@ -1863,6 +1866,17 @@ const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   stream: true,
 });
 
+const WsGitListBotDefinitionsRpc = Rpc.make(WS_METHODS.gitListBotDefinitions, {
+  payload: BotRepository,
+  success: BotCatalog,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+const WsGitPublishBotDefinitionRpc = Rpc.make(WS_METHODS.gitPublishBotDefinition, {
+  payload: PublishBotInput,
+  success: PublishedBot,
+  error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
 const WsGitResolvePullRequestRpc = Rpc.make(WS_METHODS.gitResolvePullRequest, {
   payload: GitPullRequestRefInput,
   success: GitResolvePullRequestResult,
@@ -2659,6 +2673,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
+  WsGitListBotDefinitionsRpc,
+  WsGitPublishBotDefinitionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
   WsVcsListRefsRpc,

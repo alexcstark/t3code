@@ -1935,6 +1935,18 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
+    listBotDefinitions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:list-bots",
+      tag: WS_METHODS.gitListBotDefinitions,
+    }),
+    publishBotDefinition: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:git:publish-bot",
+      tag: WS_METHODS.gitPublishBotDefinition,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.cwd, input.branch]),
+      },
+    }),
     upsertScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:upsert",
       tag: WS_METHODS.scheduledTasksUpsert,

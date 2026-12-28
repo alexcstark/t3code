@@ -1,3 +1,10 @@
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  BotAvatarIndex,
+  BotSource,
+  BotLink,
+  BotMemories,
+} from "./botDefinitions.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -502,21 +509,20 @@ const ThreadGroupName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(THREAD_GROUP_NAME_MAX_LENGTH),
 );
 
-export const BOT_MEMORY_LIMIT = 32;
-export const BOT_MEMORY_MAX_LENGTH = 500;
-export const BOT_INSTRUCTIONS_MAX_LENGTH = 4000;
+export { BOT_MEMORY_LIMIT, BOT_MEMORY_MAX_LENGTH } from "./botDefinitions.ts";
 
 export const ThreadBotSummary = Schema.Struct({
-  avatar: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+  avatar: BotAvatarIndex,
   paused: Schema.Boolean,
+  source: Schema.optional(BotSource),
 });
 
 export const ThreadBotProfile = Schema.Struct({
-  ...ThreadBotSummary.fields,
+  avatar: BotAvatarIndex,
+  paused: Schema.Boolean,
+  link: Schema.optional(BotLink),
   instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
-  memories: Schema.Array(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_MEMORY_MAX_LENGTH)),
-  ).check(Schema.isMaxLength(BOT_MEMORY_LIMIT), Schema.isUnique()),
+  memories: BotMemories,
 });
 export type ThreadBotProfile = typeof ThreadBotProfile.Type;
 
