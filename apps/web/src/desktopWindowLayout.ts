@@ -36,23 +36,23 @@ function resolveThreadWindowId(
 /**
  * Filters threads down to the ones this window shows, or null when the window
  * shows every thread its project scope allows (one window, the web app, or a
- * layout that does not know this window). Moved threads ignore the scope.
+ * layout that does not know this window). Only moved non-bot threads can bypass the scope.
  */
 export function createWindowThreadFilter(input: {
   readonly view: DesktopWindowLayoutView | null;
   readonly projectKeyByProjectRef: ReadonlyMap<string, string>;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
-}): ((threadKey: string, projectRefKey: string) => boolean) | null {
+}): ((threadKey: string, projectRefKey: string, isBot: boolean) => boolean) | null {
   const { view, projectKeyByProjectRef, scopedProjectKeys } = input;
   if (view === null || view.layout.windows.length < 2) return null;
   const { layout, windowId } = view;
   if (!layout.windows.some((window) => window.id === windowId)) return null;
-  return (threadKey, projectRefKey) =>
+  return (threadKey, projectRefKey, isBot) =>
     resolveThreadWindowId(layout, threadKey, projectKeyByProjectRef.get(projectRefKey) ?? null) ===
       windowId &&
     (scopedProjectKeys === null ||
       scopedProjectKeys.has(projectRefKey) ||
-      layout.assignments[threadKey] === windowId);
+      (!isBot && layout.assignments[threadKey] === windowId));
 }
 
 export type MoveToWindowMenuId = "move-to-window" | `move-to-window:${string}`;

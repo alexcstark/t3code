@@ -262,6 +262,7 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  completeSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -492,12 +493,15 @@ function useSidebarThreads(input: {
     projectKeyByProjectRef,
     scopedProjectKeys,
   });
-  // A thread moved into this window stays here even when it sits outside the project scope.
   const threads =
     inThisWindow === null
       ? sourceThreads
       : sourceThreads.filter((thread) =>
-          inThisWindow(threadShellKey(thread), `${thread.environmentId}:${thread.projectId}`),
+          inThisWindow(
+            threadShellKey(thread),
+            `${thread.environmentId}:${thread.projectId}`,
+            thread.bot != null,
+          ),
         );
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
@@ -540,7 +544,7 @@ function useSidebarThreads(input: {
   const listedProjectKeys = inThisWindow === null ? scopedProjectKeys : null;
   const partition = partitionSidebarThreads({
     threads,
-    // The window filter already applied the project scope, and keeps moved-in threads.
+    // The window filter already applied the project scope.
     scopedProjectKeys: listedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -1229,6 +1233,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
   const setProjectScopeKeys = (keys: readonly string[]) => {
+    // A deliberate filter change wins even if the open row is still hidden or loading.
+    completeSidebarRouteReveal(routeReveal);
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
@@ -1448,6 +1454,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const botProjects = projects.filter(
     (project) =>
+      (scopedProjectKeys === null ||
+        scopedProjectKeys.has(`${project.environmentId}:${project.id}`)) &&
       project.archivedAt == null &&
       !project.isScratch &&
       serverConfigs.get(project.environmentId)?.environment?.capabilities?.threadBots === true &&
@@ -3641,6 +3649,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canCreate={botProjects.length > 0}
               bots={bots}
               activeKey={routeRowThreadKey}
+              revealRef={revealActiveRow}
               onOpen={navigateToThread}
               onNew={() => setBotEditor("new")}
               onContextMenu={(ref, position) => handleThreadContextMenu(ref, position, "mouse")}

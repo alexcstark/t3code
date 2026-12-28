@@ -142,7 +142,10 @@ export function startThreadNotifications(
       projectKeyByProjectRef,
       scopedProjectKeys: allowed,
     });
-    if (filter !== null) return filter(threadKey, projectKey);
+    if (filter !== null) {
+      const thread = watched.get(environmentId)?.previous.get(threadId)?.thread;
+      return filter(threadKey, projectKey, thread?.bot != null);
+    }
     return allowed === null || allowed.has(projectKey);
   };
 

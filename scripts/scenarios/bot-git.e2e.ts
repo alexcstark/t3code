@@ -30,6 +30,7 @@ Look for regressions.
     await git("config", "user.email", "scenario@example.invalid");
     await git("clone", "--bare", ".", "../remote.git");
     await git("remote", "add", "origin", "../remote.git");
+    await t3.project("Second project");
     const project = await t3.project("Test project");
     const original = await t3.thread({
       project,
@@ -88,6 +89,13 @@ Look for regressions.
     expect(revised.stdout).not.toContain(sharedMemory);
     expect(revised.stdout).not.toContain(privateMemory);
     expect(revised.stdout).toContain("Check CI status.");
+    await screen.getByRole("combobox", "Projects").tap();
+    await screen.getByRole("option", "Second project").tap();
+    await button("New bot").tap();
+    await button("Import from Git").tap();
+    await button("Load bots").tap();
+    await expect(button("Import bot")).toBeVisible();
+    await button("Cancel").tap();
     await button("Manage in Git").tap();
     await button("Disconnect").tap();
     await expect(button(sharedMemory)).toBeVisible();
