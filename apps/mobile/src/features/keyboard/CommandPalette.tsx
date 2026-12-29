@@ -67,6 +67,7 @@ import { useStartTriage } from "../triage/useStartTriage";
 import { useNewTaskFlow } from "../threads/new-task-flow-provider";
 import { useActiveNewTask } from "../../state/active-new-task";
 import {
+  commandPaletteJumpTargets,
   filterCommandPaletteItems,
   nextPaletteIndex,
   type CommandPaletteItem,
@@ -112,7 +113,7 @@ function itemIcon(item: CommandPaletteItem): AppSymbolName {
 
 function PaletteRow(props: {
   readonly item: CommandPaletteResult;
-  readonly index: number;
+  readonly jumpIndex: number;
   readonly selected: boolean;
   readonly searchMatch?: EnvironmentThreadSearchMatch;
   readonly searchQuery: string;
@@ -209,11 +210,11 @@ function PaletteRow(props: {
           </Text>
         ) : null}
       </View>
-      {props.index < 9 ? (
+      {props.jumpIndex >= 0 ? (
         <NativeText
           className={cn("w-8 shrink-0 text-right text-sm tabular-nums", mutedForegroundClassName)}
         >
-          ⌘{props.index + 1}
+          ⌘{props.jumpIndex + 1}
         </NativeText>
       ) : null}
     </RowPressable>
@@ -467,6 +468,7 @@ export function CommandPalette(props: {
         return {
           key: scopedThreadKey(thread.environmentId, thread.id),
           kind: "thread",
+          isBot: thread.bot != null,
           title: thread.title || gt("Untitled thread"),
           detail: [project?.title, environment].filter(Boolean).join(" · "),
           searchTerms: [],
@@ -546,6 +548,7 @@ export function CommandPalette(props: {
       : null;
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
   }, [activeThread, items, messageMatchKeys, now, query]);
+  const jumpTargets = commandPaletteJumpTargets(results);
   const runResult = (item: CommandPaletteResult) => {
     const thread =
       item.kind === "thread" && query.trim() && !query.startsWith(">")
@@ -628,7 +631,7 @@ export function CommandPalette(props: {
           ?.key ?? null,
       );
     } else {
-      const item = results[threadJumpIndex(command)];
+      const item = jumpTargets[threadJumpIndex(command)];
       if (item) close(() => runResult(item));
     }
   }
@@ -745,7 +748,7 @@ export function CommandPalette(props: {
                     ) : null}
                     <PaletteRow
                       item={item}
-                      index={index}
+                      jumpIndex={jumpTargets.indexOf(item)}
                       selected={item.key === selectedKey}
                       searchMatch={item.fromMessages ? contentMatchByKey.get(item.key) : undefined}
                       searchQuery={search.query}

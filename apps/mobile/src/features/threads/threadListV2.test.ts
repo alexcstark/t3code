@@ -900,9 +900,15 @@ describe("buildThreadListV2ListItems", () => {
     ).toEqual([true, true, true, false, null, false]);
   });
 
-  it("places queued tasks above active rows and a collapsed snoozed shelf", () => {
+  it("numbers queued tasks and visible threads, skipping bots and collapsed shelves", () => {
     const snoozedLayout = buildThreadListV2Items({
       threads: [
+        makeThread({
+          id: ThreadId.make("bot"),
+          title: "bot",
+          bot: { avatar: 1, paused: true },
+          pinnedAt: NOW,
+        }),
         makeThread({ id: ThreadId.make("active"), title: "active" }),
         makeThread({
           id: ThreadId.make("snoozed"),
@@ -933,6 +939,7 @@ describe("buildThreadListV2ListItems", () => {
 
     expect(items.map((item) => item.type)).toEqual([
       "v2-pending",
+      "v2-thread",
       "v2-thread",
       "v2-snoozed-shelf",
       "v2-settled-shelf",

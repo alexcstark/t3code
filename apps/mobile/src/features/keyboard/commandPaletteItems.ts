@@ -1,4 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -15,6 +16,7 @@ import {
 export interface CommandPaletteItem {
   readonly key: string;
   readonly kind: "action" | "project" | "thread";
+  readonly isBot?: boolean;
   readonly project?: EnvironmentProject;
   readonly title: string;
   readonly detail?: string;
@@ -101,6 +103,16 @@ export function filterCommandPaletteItems(
     return item && !listed.has(key) ? [{ ...item, fromMessages: true }] : [];
   });
   return [...ranked, ...fromMessages];
+}
+
+export function commandPaletteJumpTargets(results: readonly CommandPaletteResult[]) {
+  const targets: CommandPaletteResult[] = [];
+  for (const result of results) {
+    if (result.isBot) continue;
+    targets.push(result);
+    if (targets.length === THREAD_JUMP_KEYBINDING_COMMANDS.length) break;
+  }
+  return targets;
 }
 
 export function nextPaletteIndex(index: number, direction: -1 | 1, count: number) {

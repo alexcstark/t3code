@@ -170,7 +170,7 @@ it("shows the first starting thread without the empty-sidebar message", async ()
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
-  it("numbers the unsent draft at the top before the threads below it", async () => {
+  it("numbers the unsent draft and threads in order, skipping bots", async () => {
     const initial = useComposerDraftStore.getState();
     using stack = new DisposableStack();
     stack.defer(() => useComposerDraftStore.setState(initial, true));
@@ -181,8 +181,9 @@ describe("sidebar numbered jumps", () => {
     const web = project("web");
     vi.mocked(useProjects).mockReturnValue([web]);
     const thread = threadShell(web.id, 0);
-    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
-    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    const bot = { ...threadShell(web.id, 1), bot: { avatar: 0, paused: false } };
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread, bot]);
+    const threadRef = scopeThreadRef(bot.environmentId, bot.id);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -214,14 +215,14 @@ describe("sidebar numbered jumps", () => {
     await expect.element(screen.getByText("Ctrl+2")).toBeVisible();
     await userEvent.keyboard("{/Control}");
 
-    // Previous thread from the open thread steps up to the draft above it.
+    // Previous still steps from the open bot to the draft.
     await userEvent.keyboard("{Control>}{Shift>}{BracketLeft}{/Shift}{/Control}");
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(`/draft/${draftId}`),
     );
     await userEvent.keyboard("{Control>}2{/Control}");
     await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).not.toBe(`/draft/${draftId}`),
+      expect(screen.router!.state.location.pathname).toBe(`/${thread.environmentId}/${thread.id}`),
     );
     await userEvent.keyboard("{Control>}1{/Control}");
     await vi.waitFor(() =>
