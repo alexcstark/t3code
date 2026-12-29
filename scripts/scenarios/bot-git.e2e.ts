@@ -20,6 +20,13 @@ routines:
     name: Review queue
     everyMinutes: 60
     prompt: Review open pull requests.
+  - id: alerts
+    name: Handle alerts
+    session: fresh
+    webhook:
+      signature: { header: x-hub-signature-256, encoding: hex, prefix: sha256= }
+      dedupe: { replayKey: "{{body.id}}" }
+    prompt: "{{body}}"
 ---
 
 Look for regressions.
@@ -43,6 +50,9 @@ Look for regressions.
     await button("Import from Git").tap();
     await button("Load bots").tap();
     await expect(screen.getByText("Look for regressions.")).toBeVisible();
+    await expect(button("Import bot")).toBeDisabled();
+    const secret = "scenario-signing-secret";
+    await screen.getByLabel("Signing secret for Handle alerts").fill(secret);
     await app.screenshot("bot-import");
     await button("Import bot").tap();
     await expect(screen.getByText("Send a message to start the conversation.")).toBeVisible();
@@ -51,6 +61,7 @@ Look for regressions.
     }
     await expect(button("Resume routines")).toBeVisible();
     await expect(screen.getByRole("switch", "Review queue")).toBeVisible();
+    await expect(screen.getByRole("switch", "Handle alerts")).toBeVisible();
     await expect(button("Check CI status.")).toBeVisible();
     const privateMemory = "My private reminder.";
     const sharedMemory = "Use separate worktrees.";
@@ -70,6 +81,10 @@ Look for regressions.
     expect(remote.stdout).toContain(sharedMemory);
     expect(remote.stdout).toContain("Check CI status.");
     expect(remote.stdout).not.toContain(privateMemory);
+    expect(remote.stdout).toContain("session: fresh");
+    expect(remote.stdout).toContain('replayKey: "{{body.id}}"');
+    expect(remote.stdout).not.toContain(secret);
+    expect(remote.stdout).not.toContain("/api/hooks/");
     expect((await git("status", "--porcelain")).stdout).toBe("");
     await button("New bot").tap();
     await button("Import from Git").tap();
@@ -80,6 +95,7 @@ Look for regressions.
     await button("Import bot").tap();
     await expect(button(privateMemory)).toBeVisible();
     await expect(screen.getByRole("switch", "Review queue")).toBeVisible();
+    await expect(screen.getByRole("switch", "Handle alerts")).toHaveCount(1);
     await button("Manage in Git").tap();
     await button("Load bots").tap();
     await screen.getByRole("checkbox", sharedMemory).tap();

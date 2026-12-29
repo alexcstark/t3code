@@ -6,6 +6,7 @@ const Base = {
   id: BotDefinitionId,
   name: Schema.String,
   prompt: Schema.String,
+  session: Schema.optional(Schema.Literal("fresh")),
 };
 const Header = Schema.Struct({
   version: Schema.Literal(1),
@@ -18,6 +19,8 @@ const Header = Schema.Struct({
       Schema.Union([
         Schema.Struct({ ...Base, cron: Schema.String, timezone: Schema.String }),
         Schema.Struct({ ...Base, everyMinutes: Schema.Number }),
+        // BotDefinition checks the webhook settings.
+        Schema.Struct({ ...Base, webhook: Schema.Record(Schema.String, Schema.Unknown) }),
       ]),
     ),
   ),
@@ -25,6 +28,14 @@ const Header = Schema.Struct({
 const strict = { onExcessProperty: "error" } as const;
 const decodeHeader = Schema.decodeUnknownSync(Header, strict);
 const decodeDefinition = Schema.decodeUnknownSync(BotDefinition, strict);
+
+type ParsedRoutine = NonNullable<typeof Header.Type.routines>[number];
+
+function parseSchedule(routine: ParsedRoutine) {
+  if ("webhook" in routine) return { type: "webhook", signature: null, ...routine.webhook };
+  if ("cron" in routine) return fixedSchedule(routine.cron, routine.timezone);
+  return { type: "interval", everyMs: routine.everyMinutes * 60000 };
+}
 
 function fixedSchedule(cron: string, timezone: string) {
   const match = /^(\d{1,2}) (\d{1,2}) \* \* (\*|[0-6](?:-[0-6])?(?:,[0-6](?:-[0-6])?)*)$/.exec(
@@ -67,18 +78,21 @@ export function parseBotMarkdown(markdown: string, filename: string) {
       id: routine.id,
       name: routine.name,
       prompt: routine.prompt,
-      schedule:
-        "cron" in routine
-          ? fixedSchedule(routine.cron, routine.timezone)
-          : { type: "interval", everyMs: routine.everyMinutes * 60000 },
+      ...(routine.session ? { session: routine.session } : {}),
+      schedule: parseSchedule(routine),
     })),
   });
 }
 
 export function renderBotMarkdown(definition: BotDefinition) {
-  const routines = definition.routines.map(({ id, name, prompt, schedule }) => {
+  const routines = definition.routines.map(({ id, name, prompt, schedule, session }) => {
+    const rest = { ...(session ? { session } : {}), prompt };
+    if (schedule.type === "webhook") {
+      const { type: _, signature, ...settings } = schedule;
+      return { id, name, webhook: { ...(signature ? { signature } : {}), ...settings }, ...rest };
+    }
     if (schedule.type === "interval")
-      return { id, name, everyMinutes: schedule.everyMs / 60000, prompt };
+      return { id, name, everyMinutes: schedule.everyMs / 60000, ...rest };
     const [hour, minute] = schedule.timeOfDay.split(":").map(Number);
     const days = schedule.weekdays?.join(",") || "*";
     return {
@@ -86,7 +100,7 @@ export function renderBotMarkdown(definition: BotDefinition) {
       name,
       cron: [minute, hour, "*", "*", days === "1,2,3,4,5" ? "1-5" : days].join(" "),
       timezone: schedule.timezone,
-      prompt,
+      ...rest,
     };
   });
   const yaml = stringify(
