@@ -2,8 +2,30 @@ import {
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ProviderInstanceId,
   type ServerProvider,
+  type ServerSettings,
 } from "@t3tools/contracts";
+
+export function isBotProviderInstance(instance: ProviderInstanceConfig | undefined): boolean {
+  return instance?.environment?.some(({ name }) => name === "WISP_BOT") ?? false;
+}
+
+export function providersForPicker(
+  providers: readonly ServerProvider[],
+  settings: Pick<ServerSettings, "providerInstances"> | undefined,
+  currentInstanceId?: ProviderInstanceId | null,
+): readonly ServerProvider[] {
+  if (!settings) return providers;
+  // Bot instances carry separate GitHub credentials. Never fall back to the user's account.
+  if (currentInstanceId && isBotProviderInstance(settings.providerInstances[currentInstanceId])) {
+    return providers.filter((provider) => provider.instanceId === currentInstanceId);
+  }
+  return providers.filter(
+    (provider) => !isBotProviderInstance(settings.providerInstances[provider.instanceId]),
+  );
+}
 
 function humanizeSlug(slug: string): string {
   return slug
@@ -11,6 +33,11 @@ function humanizeSlug(slug: string): string {
     .replace(/[_-]+/g, " ")
     .trim()
     .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export function botProviderLabel(instance: ProviderInstanceConfig | undefined): string | undefined {
+  if (!instance || !isBotProviderInstance(instance)) return undefined;
+  return PROVIDER_DISPLAY_NAMES[instance.driver] ?? humanizeSlug(instance.driver);
 }
 
 export function resolveProviderInstanceDisplayName(
@@ -67,20 +94,23 @@ export function providerAccentForegroundColor(accentColor: string) {
 export function shouldShowInstanceBadge(
   entry: {
     readonly driverKind: ProviderDriverKind;
+    readonly isBot?: boolean | undefined;
     readonly accentColor?: string | undefined;
     readonly acpRegistryAgentId?: string | undefined;
     readonly enabled: boolean;
   },
   entries: Iterable<{
     readonly driverKind: ProviderDriverKind;
+    readonly isBot?: boolean | undefined;
     readonly acpRegistryAgentId?: string | undefined;
     readonly enabled: boolean;
   }>,
 ): boolean {
+  if (entry.isBot) return false;
   if (normalizeProviderAccentColor(entry.accentColor)) return true;
   let sharedProviderCount = 0;
   for (const candidate of entries) {
-    if (candidate.driverKind !== entry.driverKind) continue;
+    if (candidate.isBot || candidate.driverKind !== entry.driverKind) continue;
     // Historical threads still need to distinguish accounts that are all disabled.
     if (entry.enabled && !candidate.enabled) continue;
     if (

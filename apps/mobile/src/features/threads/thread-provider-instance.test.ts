@@ -59,6 +59,26 @@ function makeThread(environmentId: EnvironmentId, instanceId: string): Environme
 }
 
 describe("resolveThreadProviderInstance", () => {
+  it("shows one unbadged driver for a personal account and its bot", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const config = makeConfig([
+      { instanceId: "codex", driver: "codex" },
+      { instanceId: "worker", driver: "codex", displayName: "Trading Ops" },
+    ]);
+    const providers = config.providers.map((provider) => ({
+      ...provider,
+      botLabel: provider.instanceId === "worker" ? "Codex" : undefined,
+    }));
+    for (const instanceId of ["codex", "worker"]) {
+      expect(
+        resolveThreadProviderInstance(providers, makeThread(environmentId, instanceId)),
+      ).toMatchObject({
+        displayName: "Codex",
+        showBadge: false,
+      });
+    }
+  });
+
   it("resolves two environments with the same default instance id independently", () => {
     const environmentA = EnvironmentId.make("environment-a");
     const environmentB = EnvironmentId.make("environment-b");

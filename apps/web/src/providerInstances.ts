@@ -13,7 +13,9 @@ import {
   type ServerProviderState,
 } from "@t3tools/contracts";
 import {
+  botProviderLabel,
   normalizeProviderAccentColor,
+  providersForPicker,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -38,6 +40,7 @@ export interface ProviderInstanceEntry {
   readonly installed: boolean;
   readonly status: ServerProviderState;
   readonly isDefault: boolean;
+  readonly isBot?: boolean;
   readonly isAvailable: boolean;
   readonly snapshot: ServerProvider;
   readonly models: ReadonlyArray<ServerProviderModel>;
@@ -165,6 +168,8 @@ function applyProviderInstanceBranding(
   const explicitInstance = Object.hasOwn(settings.providerInstances, entry.instanceId)
     ? settings.providerInstances[entry.instanceId]
     : undefined;
+  const botLabel = botProviderLabel(explicitInstance);
+  if (botLabel) return { ...entry, isBot: true, displayName: botLabel };
   if (entry.driverKind !== "acpRegistry" || explicitInstance === undefined) return entry;
   const config =
     explicitInstance.config !== null && typeof explicitInstance.config === "object"
@@ -191,9 +196,10 @@ export function providerInstanceEntriesFor(
   providers: ReadonlyArray<ServerProvider>,
   settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
   projectId: ProjectId | null,
+  currentInstanceId?: ProviderInstanceId | null,
 ): ReadonlyArray<ProviderInstanceEntry> {
   return pipe(
-    deriveProviderInstanceEntries(providers),
+    deriveProviderInstanceEntries(providersForPicker(providers, settings, currentInstanceId)),
     (entries) => applyProviderInstanceSettings(entries, settings, projectId),
     sortProviderInstanceEntries,
   );

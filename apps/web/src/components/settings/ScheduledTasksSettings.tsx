@@ -1575,14 +1575,19 @@ function ScheduledTaskEditorForm({
     selectedProject !== undefined &&
     automaticBaseRefs.data === null &&
     automaticBaseRefs.error === null;
+  const draftSelection = draft.modelKey ? splitModelKey(draft.modelKey) : null;
+  const boundThread = useScheduledTaskThread(
+    environmentId,
+    draft.threadId ? (draft.threadId as ThreadId) : null,
+  );
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
     selectedProject?.id ?? null,
+    draft.threadId ? boundThread?.modelSelection.instanceId : draftSelection?.instanceId,
   );
 
   const firstInstance = instanceEntries[0];
-  const draftSelection = draft.modelKey ? splitModelKey(draft.modelKey) : null;
   const activeSelection =
     draftSelection &&
     instanceEntries.some((entry) => entry.instanceId === draftSelection.instanceId && entry.enabled)
@@ -1591,10 +1596,6 @@ function ScheduledTaskEditorForm({
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
-  const boundThread = useScheduledTaskThread(
-    environmentId,
-    draft.threadId ? (draft.threadId as ThreadId) : null,
-  );
   // Bound runs use the thread's current model, so the locked picker shows that one.
   const shownSelection = draft.threadId
     ? (boundThread?.modelSelection ?? null)

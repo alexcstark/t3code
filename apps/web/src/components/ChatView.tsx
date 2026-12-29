@@ -1459,6 +1459,7 @@ export default function ChatView(props: ChatViewProps) {
     providerStatuses,
     settings,
     activeProject?.id ?? null,
+    activeRuntime?.providerInstanceId ?? serverThread?.modelSelection.instanceId,
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
   const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({

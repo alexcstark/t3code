@@ -27,14 +27,18 @@ export function resolveThreadProviderInstance(
   if (!snapshot) return null;
   const entry = {
     driverKind: snapshot.driver,
-    displayName: resolveProviderInstanceDisplayName(snapshot),
+    displayName: snapshot.botLabel ?? resolveProviderInstanceDisplayName(snapshot),
     accentColor: normalizeProviderAccentColor(snapshot.accentColor),
   };
   return {
     ...entry,
     showBadge: shouldShowInstanceBadge(
-      { ...entry, enabled: snapshot.enabled },
-      providers.map((provider) => ({ driverKind: provider.driver, enabled: provider.enabled })),
+      { ...entry, enabled: snapshot.enabled, isBot: snapshot.botLabel !== undefined },
+      providers.map((provider) => ({
+        driverKind: provider.driver,
+        enabled: provider.enabled,
+        isBot: provider.botLabel !== undefined,
+      })),
     ),
   };
 }

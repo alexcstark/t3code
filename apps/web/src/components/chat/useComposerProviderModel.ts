@@ -57,6 +57,7 @@ export function useComposerProviderModel(
     providerStatuses,
     settings,
     activeProjectId,
+    typeof threadRef === "string" ? undefined : lockedInstanceId,
   );
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,

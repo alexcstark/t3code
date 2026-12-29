@@ -6,11 +6,12 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { botProviderLabel } from "@t3tools/client-runtime/state/provider-instance-display";
 
 export type ThreadListProvider = Pick<
   ServerProvider,
   "instanceId" | "driver" | "enabled" | "displayName" | "accentColor" | "iconUrl"
->;
+> & { readonly botLabel?: string | undefined };
 
 const capabilityKeys = ["threadAutoSettleOptOut", "threadGroups"] as const;
 
@@ -20,6 +21,7 @@ function selectEnvironment(config: ServerConfig, isConnected: boolean) {
     providers: config.providers.map(
       ({ instanceId, driver, enabled, displayName, accentColor, iconUrl }) => ({
         instanceId,
+        botLabel: botProviderLabel(config.settings.providerInstances?.[instanceId]),
         driver,
         enabled,
         displayName,
@@ -46,6 +48,7 @@ function sameProviders(
       return (
         provider.instanceId === other.instanceId &&
         provider.driver === other.driver &&
+        provider.botLabel === other.botLabel &&
         provider.enabled === other.enabled &&
         provider.displayName === other.displayName &&
         provider.accentColor === other.accentColor &&

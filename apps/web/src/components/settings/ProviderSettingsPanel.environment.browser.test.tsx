@@ -3,6 +3,7 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
+  ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   type ProviderAuthState,
   type ServerProvider,
@@ -250,6 +251,32 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("keeps bot credentials out of the editable provider list", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          displayName: "Trading Ops",
+          environment: [
+            {
+              name: ProviderInstanceEnvironmentVariableName.make("WISP_BOT"),
+              value: "trading",
+              sensitive: false,
+            },
+          ],
+        },
+      },
+    };
+    await using screen = await render(panel());
+    await expect
+      .element(screen.getByRole("switch", { name: "Enable Codex" }).first())
+      .toBeVisible();
+    expect(screen.getByText("Trading Ops").query()).toBeNull();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

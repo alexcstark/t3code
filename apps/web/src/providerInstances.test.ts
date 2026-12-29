@@ -2,6 +2,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -13,6 +14,7 @@ import {
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
   isProviderInstancePickerReady,
+  providerInstanceEntriesFor,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
   shouldShowInstanceBadge,
@@ -130,6 +132,59 @@ describe("isProviderInstancePickerReady", () => {
     expect(ready({ ...failed, modelsRetained: true })).toBe(true);
     expect(ready(failed)).toBe(false);
     expect(ready({ ...failed, status: "warning", auth: { status: "unknown" } })).toBe(false);
+  });
+});
+
+describe("providerInstanceEntriesFor", () => {
+  const driver = ProviderDriverKind.make("codex");
+  const personal = provider({ provider: driver, instanceId: "codex" });
+  const bot = provider({ provider: driver, instanceId: "worker", displayName: "Trading Ops" });
+  const work = provider({ provider: driver, instanceId: "codex_work", displayName: "Work" });
+  const settings = {
+    providerInstances: {
+      [bot.instanceId]: {
+        driver,
+        enabled: true,
+        environment: [
+          {
+            name: ProviderInstanceEnvironmentVariableName.make("WISP_BOT"),
+            value: "",
+            sensitive: true,
+            valueRedacted: true,
+          },
+        ],
+      },
+      [work.instanceId]: { driver, enabled: true },
+    },
+    projectSettingsOverrides: {},
+  };
+
+  it("hides bot identities without collapsing ordinary accounts on the same driver", () => {
+    const entries = providerInstanceEntriesFor([bot, work, personal], settings, null);
+    expect(entries.map((entry) => entry.displayName)).toEqual(["Codex", "Work"]);
+    const single = providerInstanceEntriesFor([personal, bot], settings, null);
+    expect(shouldShowInstanceBadge(single[0]!, single)).toBe(false);
+  });
+
+  it("keeps an existing bot thread on its own instance under the driver name", () => {
+    const entries = providerInstanceEntriesFor(
+      [personal, bot, work],
+      settings,
+      null,
+      bot.instanceId,
+    );
+    expect(entries).toMatchObject([
+      { instanceId: bot.instanceId, displayName: "Codex", snapshot: bot },
+    ]);
+    expect(providerInstanceEntriesFor([personal], settings, null, bot.instanceId)).toEqual([]);
+  });
+
+  it("keeps historical icons without adding account initials to sidebar threads", () => {
+    const entries = brandProviderInstanceEntries(
+      deriveProviderInstanceEntries([personal, bot]),
+      settings,
+    );
+    expect(entries.map((entry) => shouldShowInstanceBadge(entry, entries))).toEqual([false, false]);
   });
 });
 
