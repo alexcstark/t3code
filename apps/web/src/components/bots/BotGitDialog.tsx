@@ -39,8 +39,30 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
 import { useBotResult } from "./useBotResult";
-import { botFileId, botForGit, importedMemories } from "./botDefinition";
+import {
+  botFileId,
+  botForGit,
+  importedMemories,
+  needsSecret,
+  scheduleForTask,
+  tasksForRoutines,
+} from "./botDefinition";
 import { useBotModel } from "./useBotModel";
+
+type RoutineSchedule = BotDefinition["routines"][number]["schedule"];
+
+function WebhookSettings({
+  schedule,
+}: {
+  schedule: Extract<RoutineSchedule, { type: "webhook" }>;
+}) {
+  const { type: _, ...settings } = schedule;
+  return (
+    <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-xs text-muted-foreground">
+      {JSON.stringify(settings, null, 2)}
+    </pre>
+  );
+}
 
 function DefinitionPreview({ definition }: { definition: BotDefinition }) {
   const gt = useGT();
@@ -62,16 +84,22 @@ function DefinitionPreview({ definition }: { definition: BotDefinition }) {
         <div className="grid gap-1 border-t pt-2" key={routine.id}>
           <strong className="wrap-anywhere">{routine.name}</strong>
           <span className="text-xs text-muted-foreground">
-            {routine.schedule.type === "fixed_time"
-              ? [
-                  routine.schedule.timeOfDay,
-                  routine.schedule.timezone,
-                  routine.schedule.weekdays?.join(", "),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : gt("Every {minutes} minutes", { minutes: routine.schedule.everyMs / 60000 })}
+            {routine.schedule.type === "webhook"
+              ? gt("On webhook")
+              : routine.schedule.type === "fixed_time"
+                ? [
+                    routine.schedule.timeOfDay,
+                    routine.schedule.timezone,
+                    routine.schedule.weekdays?.join(", "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : gt("Every {minutes} minutes", { minutes: routine.schedule.everyMs / 60000 })}
+            {routine.session ? " · " + gt("Fresh session") : ""}
           </span>
+          {routine.schedule.type === "webhook" ? (
+            <WebhookSettings schedule={routine.schedule} />
+          ) : null}
           <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">
             {routine.prompt}
           </p>
@@ -104,6 +132,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
   const [selected, setSelected] = useState<string | null>(link?.id ?? null);
   const [slug, setSlug] = useState(link?.id ?? botFileId(thread?.title ?? ""));
   const [chosen, setChosen] = useState(() => new Set(link?.sharedMemories ?? []));
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [id] = useState(newThreadId);
   const threadId = thread?.id ?? id;
@@ -156,6 +185,11 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
   );
   const memories = remote ? importedMemories(bot, remote.definition) : [];
   const overflow = memories.length > BOT_MEMORY_LIMIT;
+  const liveTasks = tasksForRoutines(remote?.definition.routines ?? [], link, tasks);
+  const unsigned = (remote?.definition.routines ?? []).filter((routine) =>
+    needsSecret(routine, liveTasks.get(routine.id)),
+  );
+  const missingSecret = unsigned.some((routine) => !secrets[routine.id]?.trim());
   const changedOrigin = link && catalog && link.origin !== catalog.origin;
   const loading = !timezone || busy || !!changedOrigin;
   const run = async (action: () => Promise<void>) => {
@@ -209,17 +243,23 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     );
   };
   const download = async () => {
-    if (!repo || !remote || !catalog || overflow || wrongZone || loading || (!thread && linked))
+    if (
+      !repo ||
+      !remote ||
+      !catalog ||
+      overflow ||
+      wrongZone ||
+      missingSecret ||
+      loading ||
+      (!thread && linked)
+    )
       return;
     const { definition, blob } = remote;
     const modelSelection = thread?.modelSelection ?? model;
     if (!modelSelection) return;
     const mappings: BotLink["routines"] = definition.routines.map((r) => ({
       id: r.id,
-      taskId:
-        link?.routines.find(
-          (mapping) => mapping.id === r.id && tasks.some((t) => t.id === mapping.taskId),
-        )?.taskId ?? ScheduledTaskId.make("scheduled-task:" + randomUUID()),
+      taskId: liveTasks.get(r.id)?.id ?? ScheduledTaskId.make("scheduled-task:" + randomUUID()),
     }));
     const saved = await save(
       {
@@ -256,7 +296,6 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
       }
     }
     for (const [i, routine] of definition.routines.entries()) {
-      const schedule = routine.schedule;
       const taskId = mappings[i]!.taskId;
       const previous = tasks.find((t) => t.id === taskId);
       const ok = succeeded(
@@ -267,22 +306,15 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
             ...(previous ? { requireExisting: true } : {}),
             projectId: project.id,
             threadId,
-            threadMode: "continue",
+            threadMode: routine.session === "fresh" ? "fresh_session" : "continue",
             enabled: previous?.enabled ?? true,
             title: routine.name,
             prompt: routine.prompt,
             modelSelection: previous?.modelSelection ?? modelSelection,
-            runtimeMode: "approval-required",
-            interactionMode: "default",
-            workspaceStrategy: { type: "root" },
-            schedule:
-              schedule.type === "interval"
-                ? schedule
-                : {
-                    type: "fixed_time",
-                    timeOfDay: schedule.timeOfDay,
-                    ...(schedule.weekdays ? { weekdays: schedule.weekdays } : {}),
-                  },
+            runtimeMode: previous?.runtimeMode ?? "approval-required",
+            interactionMode: previous?.interactionMode ?? "default",
+            workspaceStrategy: previous?.workspaceStrategy ?? { type: "root" },
+            schedule: scheduleForTask(routine.schedule, secrets[routine.id]?.trim()),
           },
         }),
       );
@@ -460,7 +492,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
                     <div className="grid min-w-0 content-start gap-3">
                       <p className="text-xs text-muted-foreground">
                         {gt(
-                          "Only checked memories are shared. History, webhooks and one-time tasks stay local.",
+                          "Only checked memories are shared. Webhook URLs, signing secrets, history and one-time tasks stay local.",
                         )}
                       </p>
                       {bot.memories.map((memory) => (
@@ -501,6 +533,21 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
                             : gt("This ID is taken. Choose another file ID.")}
                         </p>
                       ) : null}
+                      {(!bot || link) &&
+                        unsigned.map((routine) => (
+                          <label key={routine.id} className="grid gap-1.5">
+                            {gt("Signing secret for {name}", { name: routine.name })}
+                            <Input
+                              type="password"
+                              autoComplete="off"
+                              disabled={busy}
+                              value={secrets[routine.id] ?? ""}
+                              onChange={(event) =>
+                                setSecrets({ ...secrets, [routine.id]: event.target.value })
+                              }
+                            />
+                          </label>
+                        ))}
                       {wrongZone ? (
                         <p>
                           {gt("Routine time zone differs from this server ({zone}).", {
@@ -547,7 +594,14 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           ) : remote && (!bot || link) ? (
             <Button
               variant={bot ? "outline" : "default"}
-              disabled={loading || wrongZone || overflow || !scheduleAllowed || (!thread && !model)}
+              disabled={
+                loading ||
+                wrongZone ||
+                overflow ||
+                missingSecret ||
+                !scheduleAllowed ||
+                (!thread && !model)
+              }
               onClick={() => void run(download)}
             >
               <Download />

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ProjectId, ScheduledTaskId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ScheduledTaskWebhookSchedule } from "./scheduledTaskWebhook.ts";
 
 export const BOT_MEMORY_LIMIT = 32;
 export const BOT_MEMORY_MAX_LENGTH = 500;
@@ -32,6 +33,8 @@ const Routine = Schema.Struct({
   id: BotDefinitionId,
   name: Name,
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+  /** Each run starts a fresh provider session. Omitted: continue the conversation. */
+  session: Schema.optional(Schema.Literal("fresh")),
   schedule: Schema.Union([
     Schema.Struct({
       type: Schema.Literal("fixed_time"),
@@ -47,6 +50,8 @@ const Routine = Schema.Struct({
       type: Schema.Literal("interval"),
       everyMs: Schema.Int.check(Schema.isBetween({ minimum: 60000, maximum: 31536000000 })),
     }),
+    // Carries no URL token or signing secret; both stay on the server that runs the bot.
+    ScheduledTaskWebhookSchedule,
   ]),
 });
 export const BotDefinition = Schema.Struct({

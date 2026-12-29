@@ -35,6 +35,51 @@ routines:
     expect(parseBotMarkdown(renderBotMarkdown(definition), "reviewer.md")).toEqual(definition);
   });
 
+  it("round trips webhook routines and fresh sessions", () => {
+    const definition = parseBotMarkdown(
+      file(`routines:
+  - id: monitor
+    name: Monitor
+    session: fresh
+    webhook:
+      signature: { header: x-hub-signature-256, encoding: hex, prefix: sha256= }
+      maxDeliveryAgeMinutes: 5
+      dedupe: { replayKey: "{{body.id}}" }
+      filters:
+        - { path: body.action, op: equals, value: opened }
+    prompt: |-
+      monitor
+      {{body}}
+  - id: ping
+    name: Ping
+    webhook: {}
+    prompt: Ping.`),
+      "reviewer.md",
+    );
+    expect(definition.routines).toEqual([
+      {
+        id: "monitor",
+        name: "Monitor",
+        session: "fresh",
+        prompt: "monitor\n{{body}}",
+        schedule: {
+          type: "webhook",
+          signature: { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" },
+          maxDeliveryAgeMinutes: 5,
+          dedupe: { replayKey: "{{body.id}}" },
+          filters: [{ path: "body.action", op: "equals", value: "opened" }],
+        },
+      },
+      {
+        id: "ping",
+        name: "Ping",
+        prompt: "Ping.",
+        schedule: { type: "webhook", signature: null },
+      },
+    ]);
+    expect(parseBotMarkdown(renderBotMarkdown(definition), "reviewer.md")).toEqual(definition);
+  });
+
   it("requires a matching file name", () => {
     expect(() => parseBotMarkdown(file(""), "other.md")).toThrow();
   });
@@ -48,6 +93,11 @@ routines:
     "routines: [{id: x, name: X, prompt: Run, cron: '0 25 * * *', timezone: UTC}]",
     "routines: [{id: x, name: X, prompt: Run, cron: '0 9 * * 5-1', timezone: UTC}]",
     "routines: [{id: x, name: X, prompt: Run, everyMinutes: 60, webhook: secret}]",
+    "routines: [{id: x, name: X, prompt: Run, everyMinutes: 60, webhook: {}}]",
+    "routines: [{id: x, name: X, prompt: Run, webhook: {url: 'https://example.com/hook'}}]",
+    "routines: [{id: x, name: X, prompt: Run, webhook: {type: interval}}]",
+    "routines: [{id: x, name: X, prompt: Run, webhook: {signature: {header: x-sig, encoding: hex, prefix: '', secret: abc}}}]",
+    "routines: [{id: x, name: X, prompt: Run, everyMinutes: 60, runtimeMode: full-access}]",
     "routines: [{id: x, name: X, prompt: Run, everyMinutes: 60}, {id: x, name: Y, prompt: Run, everyMinutes: 60}]",
   ])("rejects unsafe or ambiguous front matter %s", (header) => {
     expect(() => parseBotMarkdown(file(header), "reviewer.md")).toThrow();
