@@ -43,6 +43,9 @@ import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
   {
+    readonly loadBotInstructions: (
+      input: BotRepository.InstructionSource,
+    ) => Effect.Effect<BotRepository.BotInstructions, GitManagerServiceError>;
     readonly listBotDefinitions: (
       input: BotRepositoryInput,
     ) => Effect.Effect<BotCatalog, GitManagerServiceError>;

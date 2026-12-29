@@ -116,15 +116,9 @@ export function botForGit(input: {
     name: input.name,
     avatar: profile.avatar,
     instructions: profile.instructions,
+    instructionsFromGit: profile.link?.instructionsFromGit,
     memories: profile.memories.filter((memory) => input.selectedMemories.has(memory)),
     routines,
   };
   return { definition, linked };
-}
-
-export function importedMemories(profile: ThreadBotProfile | undefined, definition: BotDefinition) {
-  const local = (profile?.memories ?? []).filter(
-    (value) => !profile?.link?.sharedMemories.includes(value),
-  );
-  return Array.from(new Set([...local, ...definition.memories]));
 }

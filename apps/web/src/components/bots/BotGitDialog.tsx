@@ -6,6 +6,7 @@ import type {
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   BOT_MEMORY_LIMIT,
+  importedBotMemories,
   ScheduledTaskId,
   type BotCatalog,
   type BotDefinition,
@@ -43,7 +44,6 @@ import { useBotResult } from "./useBotResult";
 import {
   botFileId,
   botForGit,
-  importedMemories,
   needsSecret,
   scheduleForTask,
   tasksForRoutines,
@@ -73,6 +73,20 @@ function DefinitionPreview({ definition }: { definition: BotDefinition }) {
         <BotAvatar index={definition.avatar} />
         <strong className="truncate">{definition.name}</strong>
       </div>
+      {definition.instructionsFromGit ? (
+        <div className="text-xs wrap-anywhere">
+          <p>
+            {gt(
+              "Each run uses the latest instructions and shared memories from this branch. Only import from a branch you trust.",
+            )}
+          </p>
+          {definition.instructionsFromGit.map((path) => (
+            <div key={path} className="font-mono">
+              {path}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">
         {definition.instructions || gt("No instructions yet.")}
       </p>
@@ -190,7 +204,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     remote?.definition.routines.some(
       (r) => r.schedule.type === "fixed_time" && r.schedule.timezone !== timezone,
     );
-  const memories = remote ? importedMemories(bot, remote.definition) : [];
+  const memories = remote ? importedBotMemories(bot, remote.definition.memories) : [];
   const overflow = memories.length > BOT_MEMORY_LIMIT;
   const liveTasks = tasksForRoutines(remote?.definition.routines ?? [], link, tasks);
   const unsigned = (remote?.definition.routines ?? []).filter((routine) =>
@@ -254,6 +268,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
       !repo ||
       !remote ||
       !catalog ||
+      (!!remote.definition.instructionsFromGit && !catalog.branchExists) ||
       overflow ||
       wrongZone ||
       missingSecret ||
@@ -281,6 +296,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           id: definition.id,
           blob,
           sharedMemories: definition.memories,
+          instructionsFromGit: definition.instructionsFromGit,
           routines: mappings,
         },
       },
@@ -359,6 +375,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
         branch,
         blob: result.value.blob,
         sharedMemories: local.definition.memories,
+        instructionsFromGit: local.definition.instructionsFromGit,
         routines: local.linked,
       },
     });
@@ -603,6 +620,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
               variant={bot ? "outline" : "default"}
               disabled={
                 loading ||
+                (!!remote.definition.instructionsFromGit && !catalog?.branchExists) ||
                 wrongZone ||
                 overflow ||
                 missingSecret ||

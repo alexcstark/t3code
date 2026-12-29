@@ -526,6 +526,16 @@ export const ThreadBotProfile = Schema.Struct({
 });
 export type ThreadBotProfile = typeof ThreadBotProfile.Type;
 
+export function importedBotMemories(
+  profile: ThreadBotProfile | undefined,
+  shared: readonly string[],
+) {
+  const local = (profile?.memories ?? []).filter(
+    (value) => !profile?.link?.sharedMemories.includes(value),
+  );
+  return Array.from(new Set([...local, ...shared]));
+}
+
 const ThreadBotUpdate = Schema.Struct({
   expectedRevision: Schema.NullOr(CommandId),
   profile: Schema.NullOr(ThreadBotProfile),

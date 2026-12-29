@@ -13,6 +13,7 @@ const Header = Schema.Struct({
   id: BotDefinitionId,
   name: Schema.String,
   avatar: Schema.optional(BotDefinition.fields.avatar),
+  instructionsFromGit: BotDefinition.fields.instructionsFromGit,
   memories: Schema.optional(BotDefinition.fields.memories),
   routines: Schema.optional(
     Schema.Array(
@@ -73,6 +74,7 @@ export function parseBotMarkdown(markdown: string, filename: string) {
     name: data.name,
     avatar: data.avatar ?? 1,
     instructions: source.slice(header[0].length).trim(),
+    instructionsFromGit: data.instructionsFromGit,
     memories: data.memories ?? [],
     routines: (data.routines ?? []).map((routine) => ({
       id: routine.id,
@@ -109,6 +111,9 @@ export function renderBotMarkdown(definition: BotDefinition) {
       id: definition.id,
       name: definition.name,
       avatar: definition.avatar,
+      ...(definition.instructionsFromGit && {
+        instructionsFromGit: definition.instructionsFromGit,
+      }),
       ...(definition.memories.length ? { memories: definition.memories } : {}),
       ...(routines.length ? { routines } : {}),
     },
