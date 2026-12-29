@@ -24,6 +24,42 @@ import {
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 
 describe("mobile model options", () => {
+  it("excludes bot profiles from new tasks while preserving a bound bot's model selection", () => {
+    const config = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          worker: {
+            driver: "codex",
+            enabled: true,
+            environment: [{ name: "WISP_BOT", value: "trading", sensitive: false }],
+          },
+        },
+      },
+      providers: ["codex", "worker"].map((instanceId) => ({
+        instanceId,
+        driver: "codex",
+        displayName: instanceId === "worker" ? "Trading Ops" : "Codex",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        models: [{ slug: "model", name: "Model", isCustom: false, capabilities: null }],
+      })),
+    } as unknown as ServerConfig;
+    const bot = { instanceId: ProviderInstanceId.make("worker"), model: "model" };
+    expect(buildModelOptions(config, null, undefined, null)).toMatchObject([
+      { providerKey: "codex", providerBadge: { showBadge: false } },
+    ]);
+    expect(resolveDefaultableModelSelection(config, bot, null)).toBeNull();
+    expect(buildModelOptions(config, bot, bot.instanceId, null)).toMatchObject([
+      {
+        selection: bot,
+        providerLabel: "Codex",
+        providerBadge: { displayName: "Codex", showBadge: false },
+      },
+    ]);
+  });
+
   it("distinguishes same-name OpenCode models without changing their routing", () => {
     const sources = [
       { id: "anthropic", label: "Anthropic" },

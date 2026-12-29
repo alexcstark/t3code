@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { providersForPicker } from "@t3tools/client-runtime/state/provider-instance-display";
 import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
@@ -131,7 +132,10 @@ function managedProviders(
   environment: SettingsTarget,
   providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>,
 ) {
-  return (providersByEnvironment.get(environment.environmentId) ?? []).filter((provider) =>
+  return providersForPicker(
+    providersByEnvironment.get(environment.environmentId) ?? [],
+    environment.serverConfig.settings,
+  ).filter((provider) =>
     isManagedDriverAllowed(environment.serverConfig.managedPolicy, provider.driver),
   );
 }

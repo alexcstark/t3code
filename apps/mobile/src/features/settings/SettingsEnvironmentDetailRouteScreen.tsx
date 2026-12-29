@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { providersForPicker } from "@t3tools/client-runtime/state/provider-instance-display";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -361,7 +362,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       });
                     }}
                   />
-                  {config.providers
+                  {providersForPicker(config.providers, config.settings)
                     .filter((provider) => provider.enabled)
                     .map((provider) => (
                       <View key={provider.instanceId}>

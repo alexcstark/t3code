@@ -1,5 +1,8 @@
 import {
+  botProviderLabel,
+  isBotProviderInstance,
   normalizeProviderAccentColor,
+  providersForPicker,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -288,6 +291,7 @@ export function resolveDefaultableModelSelection(
   if (!usable || !config) {
     return usable;
   }
+  if (isBotProviderInstance(config.settings?.providerInstances[usable.instanceId])) return null;
   const provider = config.providers.find((candidate) => candidate.instanceId === usable.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === usable.model);
   return provider?.driver !== "antigravity" && model?.isLegacy === true ? null : usable;
@@ -353,7 +357,15 @@ export function buildModelOptions(
         ? agentId.trim() || undefined
         : undefined;
   };
-  const badgeEntries = (config?.providers ?? []).map((provider) => ({
+  const currentInstanceId = providerInstanceId ?? fallbackModelSelection?.instanceId;
+  const botLabel =
+    currentInstanceId && botProviderLabel(config?.settings?.providerInstances[currentInstanceId]);
+  const providers = providersForPicker(
+    config?.providers ?? [],
+    config?.settings,
+    currentInstanceId,
+  );
+  const badgeEntries = providers.map((provider) => ({
     driverKind: provider.driver,
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
@@ -367,11 +379,13 @@ export function buildModelOptions(
       snapshot?.accentColor ?? instance?.accentColor,
     );
     return {
-      displayName: resolveProviderInstanceDisplayName({
-        instanceId,
-        driver,
-        displayName: snapshot?.displayName ?? instance?.displayName,
-      }),
+      displayName:
+        botLabel ??
+        resolveProviderInstanceDisplayName({
+          instanceId,
+          driver,
+          displayName: snapshot?.displayName ?? instance?.displayName,
+        }),
       ...(accentColor ? { accentColor } : {}),
       showBadge: shouldShowInstanceBadge(
         {
@@ -385,7 +399,7 @@ export function buildModelOptions(
     };
   };
 
-  for (const provider of config?.providers ?? []) {
+  for (const provider of providers) {
     if (
       !matchesLockedProvider(provider) ||
       isDriverDisallowed(config, provider.driver) ||
@@ -397,7 +411,7 @@ export function buildModelOptions(
       continue;
     }
 
-    const providerLabel = providerDisplayLabel(provider);
+    const providerLabel = botLabel ?? providerDisplayLabel(provider);
     const providerBadge = providerBadgeFor(provider.instanceId);
     const updateRequired = provider.updateRequiredModels?.length
       ? {
@@ -479,11 +493,13 @@ export function buildModelOptions(
       );
       const providerDriver =
         provider?.driver ?? instanceConfig?.driver ?? fallbackModelSelection.instanceId;
-      const providerLabel = providerDisplayLabel({
-        driver: providerDriver,
-        displayName: provider?.displayName ?? instanceConfig?.displayName,
-        instanceId: fallbackModelSelection.instanceId,
-      });
+      const providerLabel =
+        botLabel ??
+        providerDisplayLabel({
+          driver: providerDriver,
+          displayName: provider?.displayName ?? instanceConfig?.displayName,
+          instanceId: fallbackModelSelection.instanceId,
+        });
       const shortName = model
         ? resolveModelShortName(model, isProviderDriverKind(providerDriver) ? providerDriver : null)
         : undefined;

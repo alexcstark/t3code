@@ -20,6 +20,7 @@ import {
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
+import { providersForPicker } from "./providerInstanceDisplay.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -165,6 +166,15 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-providers"));
 
+  const usageConfigAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const config = get(input.serverConfigValueAtom(environmentId));
+      if (config === null) return null;
+      const providers = providersForPicker(config.providers, config.settings);
+      return providers.length === config.providers.length ? config : { ...config, providers };
+    }),
+  );
+
   // Enabled environments only, like serverConfigsAtom: a disabled connection keeps its cached
   // config, and its accounts would otherwise count in usage limits. Usage limits ride on provider
   // statuses, so these surfaces rebuild on every push by design.
@@ -176,7 +186,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const presentation = get(presentationAtom(environmentId));
       if (presentation === null) continue;
-      const serverConfig = get(input.serverConfigValueAtom(environmentId));
+      const serverConfig = get(usageConfigAtom(environmentId));
       const prior = previous?.get(environmentId);
       next.set(
         environmentId,

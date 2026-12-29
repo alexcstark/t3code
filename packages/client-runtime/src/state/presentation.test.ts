@@ -28,6 +28,7 @@ function entry(environmentId: EnvironmentId, label = environmentId as string) {
 function config(cwd = "/workspace"): ServerConfig {
   return {
     cwd,
+    providers: [] as ServerConfig["providers"],
     environment: { capabilities: {}, platform: { machine: "desktop" } },
   } as ServerConfig;
 }
@@ -93,6 +94,27 @@ describe("environment summary subscriptions", () => {
 });
 
 describe("presentations with providers", () => {
+  it("omits bot accounts from usage while retaining the provider for active threads", () => {
+    const h = harness();
+    const providers = [{ instanceId: "codex" }, { instanceId: "worker" }];
+    const serverConfig = {
+      ...config(),
+      providers,
+      settings: {
+        providerInstances: { worker: { driver: "codex", environment: [{ name: "WISP_BOT" }] } },
+      },
+    } as unknown as ServerConfig;
+    try {
+      h.registry.set(h.configs(FIRST), serverConfig);
+      expect(
+        h.registry.get(h.full.presentationsWithProvidersAtom).get(FIRST)?.serverConfig?.providers,
+      ).toEqual([providers[0]]);
+      expect(h.registry.get(h.full.providersByEnvironmentAtom).get(FIRST)).toBe(providers);
+    } finally {
+      h.registry.dispose();
+    }
+  });
+
   it("leaves out disabled connections until they are re-enabled", () => {
     const h = harness();
     const atom = h.full.presentationsWithProvidersAtom;
