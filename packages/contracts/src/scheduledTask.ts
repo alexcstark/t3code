@@ -38,6 +38,20 @@ const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
 ).annotate({ description: "Local time as HH:MM, such as 09:30." });
 
+/** Rejects a zone this runtime cannot schedule in, so a typo fails the save instead of the run. */
+const ScheduleTimeZone = TrimmedNonEmptyString.check(
+  Schema.makeFilter((value) => {
+    try {
+      Intl.DateTimeFormat("en-US", { timeZone: value });
+      return true;
+    } catch {
+      return "Expected an IANA time zone.";
+    }
+  }),
+).annotate({
+  description: "IANA zone, such as America/Los_Angeles. Default: stored zone, else the server's.",
+});
+
 export const MIN_SCHEDULED_TASK_INTERVAL_MS = 60_000;
 
 const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
@@ -59,6 +73,7 @@ const ScheduledTaskFixedTimeSchedule = Schema.Struct({
       description: "Default: every day.",
     }),
   ),
+  timezone: Schema.optional(ScheduleTimeZone),
 });
 
 const ISO_WITH_OFFSET =

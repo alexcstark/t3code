@@ -26,6 +26,26 @@ describe("scheduled task schedule calculation", () => {
     expect(parts?.minute).toBe(0);
   });
 
+  it("runs in the schedule's own zone across midnight and daylight saving", () => {
+    const next = (timeOfDay: string, weekdays: number[], from: string) => {
+      const at = nextScheduledRunAt(
+        { type: "fixed_time", timeOfDay, weekdays, timezone: "America/Los_Angeles" },
+        DateTime.makeZonedUnsafe(from, { timeZone: "UTC" }),
+      );
+      return at && DateTime.formatIso(DateTime.toUtc(at));
+    };
+    // Monday evening in Los Angeles is already Tuesday in UTC.
+    expect(next("20:00", [1], "2026-12-28T23:00:00Z")).toBe("2026-12-29T04:00:00.000Z");
+    // Clocks go forward on Sunday, March 14, 2027.
+    expect(next("06:00", [1, 5], "2027-03-12T10:00:00Z")).toBe("2027-03-12T14:00:00.000Z");
+    expect(next("06:00", [1, 5], "2027-03-12T15:00:00Z")).toBe("2027-03-15T13:00:00.000Z");
+  });
+
+  it("treats a changed zone as a changed schedule", () => {
+    const at = { type: "fixed_time", timeOfDay: "09:00" } as const;
+    expect(isSameSchedule(at, { ...at, timezone: "America/Los_Angeles" })).toBe(false);
+  });
+
   it("compares schedules structurally", () => {
     expect(
       isSameSchedule(

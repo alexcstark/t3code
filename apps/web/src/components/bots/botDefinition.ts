@@ -20,7 +20,8 @@ function scheduleForGit(
   schedule: Exclude<ScheduledTask["schedule"], { type: "once" }>,
   timezone: string,
 ): Routine["schedule"] {
-  if (schedule.type === "fixed_time") return { ...schedule, timezone };
+  if (schedule.type === "fixed_time")
+    return { ...schedule, timezone: schedule.timezone ?? timezone };
   if (schedule.type === "interval") return schedule;
   const { signature, maxDeliveryAgeMinutes, dedupe, filters } = schedule;
   return {
@@ -70,11 +71,7 @@ export function scheduleForTask(
   schedule: Routine["schedule"],
   secret: string | undefined,
 ): ScheduledTaskUpsertSchedule {
-  if (schedule.type === "interval") return schedule;
-  if (schedule.type === "fixed_time") {
-    const { timezone: _, ...local } = schedule;
-    return local;
-  }
+  if (schedule.type !== "webhook") return schedule;
   return {
     ...schedule,
     signature: schedule.signature && { ...schedule.signature, ...(secret ? { secret } : {}) },

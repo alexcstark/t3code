@@ -1553,10 +1553,13 @@ function ScheduledTaskEditorForm({
     draft.editingId !== null &&
     tasksQuery.data !== null &&
     !tasksQuery.data.tasks.some((entry) => entry.id === draft.editingId);
-  const runAtZone = scheduleTimeZoneLabel(tasksQuery.data?.timeZone);
   const liveTask = tasksQuery.data
     ? (tasksQuery.data.tasks.find((entry) => entry.id === draft.editingId) ?? null)
     : task;
+  const runAtZone = scheduleTimeZoneLabel(
+    (liveTask?.schedule.type === "fixed_time" ? liveTask.schedule.timezone : undefined) ??
+      tasksQuery.data?.timeZone,
+  );
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
   const automaticBaseRef = draft.workspaceMode === "worktree" && !draft.baseRef.trim();

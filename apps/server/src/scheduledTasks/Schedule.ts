@@ -31,8 +31,12 @@ export function nextScheduledRunAt(
   if (time === null) return null;
   const weekdays =
     schedule.weekdays && schedule.weekdays.length > 0 ? new Set(schedule.weekdays) : null;
+  const start =
+    schedule.timezone === undefined
+      ? from
+      : DateTime.makeZonedUnsafe(from, { timeZone: schedule.timezone });
   for (let offset = 0; offset <= 7; offset += 1) {
-    const candidate = DateTime.setParts(DateTime.add(from, { days: offset }), {
+    const candidate = DateTime.setParts(DateTime.add(start, { days: offset }), {
       hour: time.hour,
       minute: time.minute,
       second: 0,
@@ -66,6 +70,7 @@ export function isSameSchedule(a: ScheduledTaskSchedule, b: ScheduledTaskSchedul
     bTime !== null &&
     aTime.hour === bTime.hour &&
     aTime.minute === bTime.minute &&
+    a.timezone === b.timezone &&
     weekdayKey(a.weekdays) === weekdayKey(b.weekdays)
   );
 }

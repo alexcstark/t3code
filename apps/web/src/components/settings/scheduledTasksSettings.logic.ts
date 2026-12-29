@@ -67,7 +67,7 @@ export function scheduleLabel(
   }
   const weekdays = schedule.weekdays ?? [];
   const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
-  const zone = scheduleTimeZoneLabel(timeZone, runAt);
+  const zone = scheduleTimeZoneLabel(schedule.timezone ?? timeZone, runAt);
   if (weekdays.length === 0) {
     return zone === undefined
       ? resolve(msg("Daily at {time}", { time }))
