@@ -68,6 +68,20 @@ describe("Bot routines in Git", () => {
     expect(needsSecret(routine!, undefined)).toBe(true);
   });
 
+  it("keeps a routine's own time zone in both directions", () => {
+    const schedule = {
+      type: "fixed_time",
+      timeOfDay: "06:00",
+      timezone: "America/Los_Angeles",
+    } as const;
+    expect(scheduleForTask(schedule, undefined)).toEqual(schedule);
+    const zones = definitionFor([
+      task("own", { schedule }),
+      task("server", { title: "Server", schedule: { type: "fixed_time", timeOfDay: "06:00" } }),
+    ]).routines.map((r) => r.schedule.type === "fixed_time" && r.schedule.timezone);
+    expect(zones).toEqual(["America/Los_Angeles", "UTC"]);
+  });
+
   it("clears webhook settings that were removed from the file", () => {
     expect(scheduleForTask({ type: "webhook", signature }, undefined)).toEqual({
       type: "webhook",

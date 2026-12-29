@@ -69,6 +69,48 @@ it.effect("rejects a stale form save after deletion while preserving explicit-id
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("keeps a schedule's own zone when a save leaves it out", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-12-29T12:00:00Z"));
+    const layerDependencies = Layer.mergeAll(
+      NodeCrypto.layer,
+      Scheduler.layer,
+      ManagedPolicy.layerTest(),
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratchProject: () => Effect.succeed(false),
+      }),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(SecretRequests.SecretRequests)({}),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const save = (schedule: object) =>
+        decodeUpsertInput({
+          id: "scheduled-task:own-zone",
+          title: "Pre-open",
+          prompt: "Check notices.",
+          enabled: true,
+          schedule: { type: "fixed_time", ...schedule },
+          projectId: "project-own-zone",
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(Effect.flatMap(service.upsert));
+      const timezone = "Asia/Tokyo";
+      expect((yield* save({ timeOfDay: "06:00", timezone })).task.nextRunAt).toBe(
+        "2026-12-29T21:00:00.000Z",
+      );
+      const edited = (yield* save({ timeOfDay: "07:00" })).task;
+      expect(edited.schedule).toEqual({ type: "fixed_time", timeOfDay: "07:00", timezone });
+      expect(edited.nextRunAt).toBe("2026-12-29T22:00:00.000Z");
+      yield* save({ timeOfDay: "07:00", timezone: "Mars/Olympus" }).pipe(Effect.flip);
+    }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("preserves a due run when a save only pads the scheduled hour", () =>
   Effect.gen(function* () {
     const dueAt = DateTime.makeZonedUnsafe(

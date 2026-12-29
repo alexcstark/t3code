@@ -22,6 +22,7 @@ import { serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -119,6 +120,9 @@ interface Props {
 export default function BotGitDialog({ project, thread, close, openThread }: Props) {
   const gt = useGT();
   const { environmentId } = project;
+  const storesZones =
+    useEnvironment(environmentId)?.serverConfig?.environment.capabilities.scheduledTaskTimeZones ===
+    true;
   const bot = thread?.bot;
   const link = bot?.link;
   const projects = useProjects().filter((p) => p.environmentId === environmentId);
@@ -180,9 +184,12 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     );
   });
   const stale = remote !== undefined && remote.blob !== link?.blob;
-  const wrongZone = remote?.definition.routines.some(
-    (r) => r.schedule.type === "fixed_time" && r.schedule.timezone !== timezone,
-  );
+  // Older servers drop the routine's zone and would run it on their own clock.
+  const wrongZone =
+    !storesZones &&
+    remote?.definition.routines.some(
+      (r) => r.schedule.type === "fixed_time" && r.schedule.timezone !== timezone,
+    );
   const memories = remote ? importedMemories(bot, remote.definition) : [];
   const overflow = memories.length > BOT_MEMORY_LIMIT;
   const liveTasks = tasksForRoutines(remote?.definition.routines ?? [], link, tasks);
