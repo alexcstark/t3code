@@ -80,6 +80,7 @@ import {
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
+import { makeBotTurnContext } from "./botTurnContext.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
@@ -300,6 +301,7 @@ export const layer: Layer.Layer<
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const projects = yield* ProjectService.ProjectService;
+    const loadBotTurnContext = yield* makeBotTurnContext;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -710,22 +712,32 @@ export const layer: Layer.Layer<
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
       const bot = projection.thread.bot;
-      const botContext =
-        !bot ||
-        slashCommand ||
-        isProviderCommand(providerMessage) ||
-        (manualResume && unsentResumeMessage === undefined)
-          ? ""
-          : [
-              "Bot: " + projection.thread.title,
-              bot.instructions,
-              ...bot.memories.map((memory) => "Remember: " + memory),
-            ]
-              .filter(Boolean)
-              .join("\n");
+      let botContext = "";
+      let promptText = providerMessage.text;
       if (
-        withInlineContext(botContext, expandAssistantCitationsForProvider(providerMessage.text))
-          .length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        bot &&
+        !slashCommand &&
+        !isProviderCommand(providerMessage) &&
+        !(manualResume && unsentResumeMessage === undefined)
+      ) {
+        const loaded = yield* Effect.result(
+          loadBotTurnContext(bot, projection.thread.title, providerMessage, runId),
+        );
+        if (loaded._tag === "Failure") {
+          yield* settleStartFailure({
+            signal: "bot-instructions-failure",
+            title: "Couldn't load bot instructions",
+            error: loaded.failure,
+            message: loaded.failure.message,
+          });
+          return;
+        }
+        botContext = loaded.success.context;
+        promptText = loaded.success.text;
+      }
+      if (
+        withInlineContext(botContext, expandAssistantCitationsForProvider(promptText)).length >
+        PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
         yield* settleRunBeforeStart({
           run,
@@ -1037,7 +1049,7 @@ export const layer: Layer.Layer<
       const messageText = withMessageSenderNote(
         providerMessage,
         projectComposerContextForProvider({
-          text: providerMessage.text,
+          text: promptText,
           records: providerMessage.context?.records ?? [],
         }),
       );

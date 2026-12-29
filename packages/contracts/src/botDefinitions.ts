@@ -12,6 +12,16 @@ export const BotDefinitionId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a
 const Branch = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$/));
 const GitObjectId = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/));
 
+// Presence opts the imported bot into following its branch. An empty list follows the bot alone.
+const InstructionsFromGit = Schema.optional(
+  Schema.Array(
+    Schema.String.check(
+      Schema.isMaxLength(240),
+      Schema.isPattern(/^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.md$/),
+    ),
+  ).check(Schema.isMaxLength(8), Schema.isUnique()),
+);
+
 export const BotSource = Schema.Struct({
   projectId: ProjectId,
   branch: Branch,
@@ -22,6 +32,7 @@ export const BotLink = Schema.Struct({
   origin: TrimmedNonEmptyString,
   blob: GitObjectId,
   sharedMemories: BotMemories,
+  instructionsFromGit: InstructionsFromGit,
   routines: Schema.Array(Schema.Struct({ id: BotDefinitionId, taskId: ScheduledTaskId })),
 });
 export type BotLink = typeof BotLink.Type;
@@ -58,6 +69,7 @@ export const BotDefinition = Schema.Struct({
   id: BotDefinitionId,
   name: Name,
   avatar: BotAvatarIndex,
+  instructionsFromGit: InstructionsFromGit,
   instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
   memories: BotMemories,
   routines: Schema.Array(Routine).check(

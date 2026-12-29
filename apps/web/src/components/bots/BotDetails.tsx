@@ -422,6 +422,13 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
             </Button>
           ) : null}
         </div>
+        {bot.link?.instructionsFromGit ? (
+          <p className="text-xs wrap-anywhere text-muted-foreground">
+            {gt("Runs follow {branch} in Git. The saved copy appears below.", {
+              branch: bot.link.branch,
+            })}
+          </p>
+        ) : null}
         <p
           className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere] data-compact:line-clamp-4"
           data-compact={workspace ? undefined : ""}

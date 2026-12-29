@@ -5,6 +5,24 @@ const file = (extra: string) =>
   "---\nversion: 1\nid: reviewer\nname: Reviewer\n" + extra + "\n---\n\nReview.\n";
 
 describe("Bot definition files", () => {
+  it("round trips the ordered list of required Git instructions", () => {
+    const definition = parseBotMarkdown(
+      file("instructionsFromGit: [team.md, guides/review.md]"),
+      "reviewer.md",
+    );
+    expect(definition.instructionsFromGit).toEqual(["team.md", "guides/review.md"]);
+    expect(parseBotMarkdown(renderBotMarkdown(definition), "reviewer.md")).toEqual(definition);
+  });
+
+  it.each(["../team.md", "/team.md", "a/../team.md", "team.*", "https://host/a.md", "a.md, a.md"])(
+    "rejects unsafe or duplicate paths %s",
+    (paths) => {
+      expect(() =>
+        parseBotMarkdown(file(`instructionsFromGit: [${paths}]`), "reviewer.md"),
+      ).toThrow();
+    },
+  );
+
   it("round trips Markdown, memories and both routine schedules", () => {
     const definition = parseBotMarkdown(
       file(`memories:

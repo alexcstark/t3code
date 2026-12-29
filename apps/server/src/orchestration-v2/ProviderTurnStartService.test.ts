@@ -468,6 +468,8 @@ function makeLocalCommandHarness(input: {
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
+  readonly sourceProject?: { id: ProjectId; workspaceRoot: string };
+  readonly messageId?: MessageId;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
   readonly previousNativeSession?: boolean;
@@ -525,7 +527,7 @@ function makeLocalCommandHarness(input: {
   const oldInstanceId = ProviderInstanceId.make("antigravity-personal");
   const newInstanceId = ProviderInstanceId.make("codex-personal");
   const checkpointScopeId = CheckpointScopeId.make("scope-native-account-command");
-  const messageId = MessageId.make("message-native-account-command");
+  const messageId = input.messageId ?? MessageId.make("message-native-account-command");
   const run: OrchestrationV2ThreadProjection["runs"][number] = {
     ...(input.manualContinuation ? { manualContinuationOfRunId: RunId.make("stopped-run") } : {}),
     id: runId,
@@ -1363,9 +1365,12 @@ function makeLocalCommandHarness(input: {
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
         Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
+          getById: (id) =>
             Effect.succeedSome({
-              workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+              workspaceRoot:
+                id === input.sourceProject?.id
+                  ? input.sourceProject.workspaceRoot
+                  : (input.workspaceRoot ?? "/tmp/native-account-project"),
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -2393,6 +2398,154 @@ effectIt.effect.each([
         },
       ]);
     }),
+);
+
+effectIt.effect(
+  "loads each bot turn from one source revision and stops before starting on missing rules",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const gitWorkflow = yield* GitWorkflow.GitWorkflowService;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "bot-source-" });
+      const remote = root + "/remote";
+      const checkout = root + "/checkout";
+      const git = (cwd: string, ...args: string[]) =>
+        driver
+          .execute({ operation: "test.botSource", cwd, args })
+          .pipe(Effect.map((result) => result.stdout.trim()));
+      yield* git(root, "init", "-b", "main", remote);
+      yield* git(remote, "config", "user.name", "Test");
+      yield* git(remote, "config", "user.email", "test@example.com");
+      yield* fs.makeDirectory(remote + "/bots");
+      const commit = (version: string) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(
+            remote + "/bots/reviewer.md",
+            `---
+version: 1
+id: reviewer
+name: Reviewer
+instructionsFromGit: [team.md, ${version}.md]
+memories: [Shared ${version}]
+routines:
+  - { id: check, name: Check, everyMinutes: 60, prompt: Check ${version} }
+  - { id: hook, name: Hook, webhook: {}, prompt: "{{body}}" }
+---
+Review ${version}`,
+          );
+          yield* fs.writeFileString(remote + "/team.md", "Team " + version);
+          yield* fs.writeFileString(remote + "/" + version + ".md", "Guide " + version);
+          yield* git(remote, "add", ".");
+          yield* git(remote, "commit", "-m", version);
+          return yield* git(remote, "rev-parse", "HEAD");
+        });
+      const first = yield* commit("first");
+      yield* git(root, "clone", remote, checkout);
+      yield* fs.writeFileString(checkout + "/team.md", "dirty");
+      const sourceProject = { id: ProjectId.make("bot-source"), workspaceRoot: checkout };
+      const catalog = yield* gitWorkflow.listBotDefinitions({ cwd: checkout, branch: "main" });
+      const check = ScheduledTaskId.make("check-id");
+      const hook = ScheduledTaskId.make("hook-id");
+      const start = (branch = "main", origin = catalog.origin, scheduledTaskId?: ScheduledTaskId) =>
+        Effect.gen(function* () {
+          const harness = makeLocalCommandHarness({
+            text: "Check CI",
+            sideChat: { contextRun: "failed" },
+            sourceProject,
+            gitWorkflow,
+            ...(scheduledTaskId ? { scheduledTaskId } : {}),
+            ...(scheduledTaskId === hook
+              ? { messageId: MessageId.make(`scheduled-task-message:${hook}:webhook:delivery`) }
+              : {}),
+          });
+          const projection = harness.projection();
+          const bot = {
+            avatar: 2,
+            paused: false,
+            revision: CommandId.make("profile"),
+            instructions: "old",
+            memories: ["Private", "Stale"],
+            link: {
+              id: "reviewer",
+              projectId: sourceProject.id,
+              branch,
+              origin,
+              blob: "a".repeat(40),
+              routines: [
+                { id: "check", taskId: check },
+                { id: "hook", taskId: hook },
+              ],
+              sharedMemories: ["Stale"],
+              instructionsFromGit: ["old.md"],
+            },
+          };
+          harness.setProjection({
+            ...projection,
+            thread: { ...projection.thread, title: "Reviewer", bot },
+            runs: projection.runs.map((run) => ({ ...run, freshContext: true })),
+          });
+          yield* harness.start;
+          expect(harness.projection().messages.at(-1)?.text).toBe("Check CI");
+          return harness;
+        });
+      for (const version of ["first", "second"]) {
+        const sha = version === "first" ? first : yield* commit(version);
+        const harness = yield* start(
+          "main",
+          catalog.origin,
+          version === "first" ? undefined : check,
+        );
+        const text = harness.startTurn.mock.calls[0]?.[0].message.text;
+        expect(text).toContain(sha);
+        expect(text?.endsWith(version === "first" ? "Check CI" : "Check second")).toBe(true);
+        expect(text).toContain("Review " + version);
+        expect(text).toContain("Team " + version);
+        expect(text).toContain("Guide " + version);
+        expect(text).toContain("Remember: Private");
+        expect(text).toContain("Remember: Shared " + version);
+        expect(text).not.toMatch(/old|Stale|dirty/);
+      }
+      const delivery = yield* start("main", catalog.origin, hook);
+      expect(delivery.startTurn.mock.calls[0]?.[0].message.text).toMatch(
+        /Guide second[\s\S]*Check CI$/,
+      );
+      expect(yield* git(checkout, "rev-parse", "HEAD")).toBe(first);
+      expect(yield* fs.readFileString(checkout + "/team.md")).toBe("dirty");
+      const stopped = (branch?: string, origin?: string) =>
+        Effect.gen(function* () {
+          const harness = yield* start(branch, origin);
+          expect(harness.settledRuns).toEqual(["failed"]);
+          expect(harness.startTurn).not.toHaveBeenCalled();
+          expect(harness.open).not.toHaveBeenCalled();
+        });
+      yield* stopped("deleted");
+      yield* stopped("main", "wrong/repo");
+      yield* git(remote, "rm", "team.md");
+      yield* git(remote, "commit", "-m", "remove required file");
+      yield* stopped();
+      yield* fs.writeFileString(remote + "/team.md", "   ");
+      yield* git(remote, "add", "team.md");
+      yield* git(remote, "commit", "-m", "empty rules");
+      yield* stopped();
+      yield* fs.writeFileString(remote + "/team.md", "x".repeat(120_001));
+      yield* git(remote, "commit", "-am", "oversized rules");
+      yield* stopped();
+      yield* git(remote, "rm", "team.md");
+      yield* git(
+        remote,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "120000",
+        yield* git(remote, "rev-parse", "HEAD:second.md"),
+        "team.md",
+      );
+      yield* git(remote, "commit", "-m", "linked rules");
+      yield* stopped();
+      yield* fs.rename(remote, root + "/offline");
+      yield* stopped();
+    }).pipe(Effect.scoped, Effect.provide(layerRealGit)),
 );
 
 effectIt.effect(
