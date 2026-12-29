@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterCommandPaletteItems, type CommandPaletteItem } from "./commandPaletteItems";
+import {
+  commandPaletteJumpTargets,
+  filterCommandPaletteItems,
+  type CommandPaletteItem,
+} from "./commandPaletteItems";
 
 const NOW = Date.UTC(2026, 9, 23);
 
@@ -52,5 +56,12 @@ describe("filterCommandPaletteItems", () => {
       ["siva:one", true],
     ]);
     expect(filterCommandPaletteItems(items, "> layout", ["siva:one"], NOW)).toEqual([]);
+  });
+
+  it("keeps bot matches searchable without assigning them a number", () => {
+    const bot = { ...item("bot", "Layout reviewer", "thread"), isBot: true };
+    const results = filterCommandPaletteItems([bot, ...items], "layout", ["siva:one"], NOW);
+    expect(keys(results)).toEqual(["bot", "mac:one", "siva:one"]);
+    expect(keys(commandPaletteJumpTargets(results))).toEqual(["mac:one", "siva:one"]);
   });
 });
