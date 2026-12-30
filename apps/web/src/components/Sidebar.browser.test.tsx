@@ -31,9 +31,18 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { SidebarProjectScopeProvider } from "./sidebar/SidebarProjectScope";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
+
+function TestSidebar() {
+  return (
+    <SidebarProjectScopeProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProjectScopeProvider>
+  );
+}
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -114,7 +123,7 @@ describe("sidebar header new thread", () => {
     vi.mocked(openCommandPalette).mockClear();
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
     );
 
@@ -161,7 +170,7 @@ it("shows the first starting thread without the empty-sidebar message", async ()
   });
   await using screen = await render(
     <SidebarProvider>
-      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      <TestSidebar />
     </SidebarProvider>,
   );
   await expect.element(screen.getByTestId("sidebar-draft-row")).toBeInTheDocument();
@@ -203,7 +212,7 @@ describe("sidebar numbered jumps", () => {
 
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
     );
     const draftRow = screen.getByTestId("sidebar-draft-row");
@@ -277,7 +286,7 @@ describe("sidebar render isolation", () => {
     stack.defer(() => useTerminalUiStateStore.getState().setTerminalOpen(routeThreadRef, false));
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
     );
     await expect.element(screen.getByText("Thread 4").first()).toBeInTheDocument();
@@ -348,7 +357,7 @@ describe("sidebar thread rename", () => {
       });
       const tree = () => (
         <SidebarProvider>
-          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          <TestSidebar />
         </SidebarProvider>
       );
       await using screen = await render(tree());
@@ -392,7 +401,7 @@ describe("sidebar thread click", () => {
     });
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
       { router: "/local/thread-0" },
     );
@@ -441,7 +450,7 @@ describe("sidebar thread menu", () => {
     });
     await using screen = await render(
       <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
     );
     const row = screen.getByText("Thread 0").first();
@@ -520,7 +529,7 @@ describe("sidebar settled pagination", () => {
         {...workspaceAreaProps("sidebar", 0, "Threads")}
         style={{ height: 400, minHeight: 400 }}
       >
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <TestSidebar />
       </SidebarProvider>,
     );
     const shelf = screen.container.querySelector<HTMLElement>(

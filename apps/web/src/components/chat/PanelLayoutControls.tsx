@@ -13,7 +13,10 @@ import { cn } from "~/lib/utils";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Badge } from "../ui/badge";
 import { Toggle } from "../ui/toggle";
+import { useReadyBotReviewCount } from "../bots/ReadyBotReviews";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /** Matches the right inset of `ThreadPanelHeaderControl`. */
@@ -59,15 +62,30 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
+  const readyCount = useReadyBotReviewCount();
+  const showCount = !threadPanelOpen && readyCount > 0;
+  const readyLabel = showCount
+    ? gt(
+        "{count, plural, one {{count} pull request ready for review} other {{count} pull requests ready for review}}",
+        { count: readyCount },
+      )
+    : undefined;
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
       pressed={threadPanelOpen}
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
       aria-label={gt("Toggle thread details panel")}
+      aria-description={readyLabel}
       variant="ghost"
       size="sm"
     >
+      {showCount ? (
+        <Badge variant="success">
+          <PullRequestGlyph.pullRequest aria-hidden />
+          {readyCount}
+        </Badge>
+      ) : null}
       <SquareMenuIcon className="size-4" />
     </Toggle>
   );
@@ -81,6 +99,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
         )}
       </TooltipTrigger>
       <TooltipPopup side="bottom">
+        {readyLabel ? <div>{readyLabel}</div> : null}
         {threadPanelShortcutLabel
           ? gt("Toggle thread details ({shortcut})", { shortcut: threadPanelShortcutLabel })
           : gt("Toggle thread details")}

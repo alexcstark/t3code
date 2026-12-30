@@ -39,6 +39,7 @@ interface BotPullRequest {
 }
 
 function watchBlocksReview(watch: ThreadPullRequestWatch): boolean {
+  // Older watches omit checksPending until refreshed. Wait for a confirmed result.
   return (
     watch.checksPending !== false ||
     watch.failedChecks.length > 0 ||

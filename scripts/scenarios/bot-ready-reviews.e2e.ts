@@ -82,30 +82,68 @@ test(
       title: "Build Bot",
       messages: ["Check the queue"],
     });
-    const other = await t3.thread({ project, title: "Other work", messages: ["Hello"] });
+    const other = await t3.thread({
+      project: await t3.project("Mobile App"),
+      title: "Other work",
+      messages: ["Hello"],
+    });
     const origin = app.baseUrl ?? "";
     await runPromise(reviews(origin, bot.threadId));
-    await browser.setViewport({ width: 1180, height: 760 });
+    await browser.setViewport({ width: 1720, height: 900 });
     await browser.emulateMedia({ colorScheme: "dark" });
     await t3.open(bot);
     await expect(screen.getByRole("button", /Build Bot/).first()).toBeVisible();
     await runPromise(newSession(origin, bot.threadId));
     await expect(screen.getByText("New session")).toBeVisible();
     await expect(screen.getByText("Check the next issue")).toBeVisible();
-    await app.screenshot("bot-reviews");
-    const link = (number: number) => screen.getByRole("link", new RegExp("#" + number));
+    const panel = browser.locator('[data-thread-details-panel="inline"]');
+    const ready = screen.getByRole("region", "Ready for review");
+    const link = (number: number) => ready.getByRole("link", new RegExp("#" + number));
+    await expect(panel.getByRole("region", "Ready for review")).toBeVisible();
     await expect(link(41)).toBeVisible();
     await expect(link(42)).toBeVisible();
     await expect(link(43)).toBeHidden();
+    await app.screenshot("bot-reviews");
     const url = "https://github.com/example/portal/pull/41";
-    await expect(browser.locator(`a[href="${url}"]`)).toBeVisible();
+    await expect(
+      browser.locator(`section[aria-label="Ready for review"] a[href="${url}"]`),
+    ).toBeVisible();
     await app.open(`/${await runPromise(environmentId(origin))}/${other.threadId}`);
     await screen.getByRole("button", "Bots", { exact: true }).tap();
+    await expect(link(41)).toBeVisible();
+    const projects = screen.getByRole("combobox", "Projects", { exact: false });
+    await projects.tap();
+    await screen.getByRole("option", "Mobile App").tap();
+    await expect(ready).toBeHidden();
+    await projects.tap();
+    await screen.getByRole("option", "All projects").tap();
     await expect(link(41)).toBeVisible();
     await runPromise(reviews(origin, bot.threadId, true));
     await expect(link(41)).toBeHidden();
     await app.screenshot("after-merge");
     await expect(link(42)).toBeVisible();
+    const toggle = screen.getByRole("button", "Toggle thread details panel");
+    await toggle.tap();
+    await expect(ready).toBeHidden();
+    await expect(toggle).toHaveText("1");
+    await toggle.tap();
+    await expect(link(42)).toBeVisible();
+    await browser.setViewport({ width: 1024, height: 760 });
+    await expect(ready).toBeHidden();
+    await expect(toggle).toHaveText("1");
+    await app.screenshot("panel-closed");
+    await toggle.tap();
+    await expect(link(42)).toBeVisible();
+    await expect(browser.locator('[data-thread-details-panel="popover"]')).toBeVisible();
+    // Wait for the details popover to finish opening before capturing the list.
+    await browser.evaluate(() => {
+      const popup = document
+        .querySelector('[data-thread-details-panel="popover"]')
+        ?.closest('[role="dialog"]');
+      for (const animation of popup?.getAnimations() ?? []) animation.finish();
+      return null;
+    });
+    await app.screenshot("narrow");
     await link(42).tap();
     await expect(browser).toHaveURL(new RegExp(encodeURIComponent(bot.threadId)));
     await expect(screen.getByRole("region", "Workspace panel: #42")).toBeVisible();
