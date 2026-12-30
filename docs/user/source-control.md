@@ -363,6 +363,14 @@ Use **Link pull request to thread** in the command palette to keep a pull reques
 on the Pull requests page, **Link to thread** lets you search for an active thread. The review header
 also lists the threads that link to it, including archived threads, so you can return to their context.
 
+On web and desktop, **Ready for review** appears at the top of the thread details panel on
+the right. It lists pull requests from your bots across threads and new sessions. When the
+panel is closed, select the pull request count at the top right to see the list. Select a row
+to open the review in its bot's thread.
+The list follows the project filter and updates as pull requests sync. It shows open, non-draft
+pull requests with passing checks and no known conflict, required rebase or requested changes.
+A pull request can still need approval. Merging, closing or unlinking it removes it from the list.
+
 Thread badges show a stack's layer count or the current review number with a count of additional
 links. Clicking a badge with more than one review opens the **Linked items** panel. On mobile, the Git overview lists linked reviews and their stacks; tap a review to open it.
 Linking and unlinking are available in the web and desktop clients.

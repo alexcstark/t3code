@@ -23,6 +23,7 @@ import { T, useGT } from "gt-react";
 import { useState, type ComponentProps } from "react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import { BotDetails } from "../bots/BotDetails";
+import { ReadyBotReviews } from "../bots/ReadyBotReviews";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -205,6 +206,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
+            <ReadyBotReviews
+              threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+            />
             {props.botProjection?.thread.bot ? (
               <BotDetails
                 key={props.threadId}
