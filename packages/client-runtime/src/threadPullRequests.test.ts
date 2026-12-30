@@ -1,5 +1,7 @@
 import {
+  EnvironmentId,
   ProjectId,
+  ThreadId,
   type ThreadPullRequestLink,
   type ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
@@ -7,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   legacyThreadPullRequestKey,
+  readyBotPullRequests,
   threadPullRequestSearchTerms,
   resolveThreadCurrentPullRequest,
   resolveThreadPullRequestChains,
@@ -58,6 +61,100 @@ function link(
     ...input,
   };
 }
+
+describe("readyBotPullRequests", () => {
+  const environmentId = EnvironmentId.make("local");
+  const bot = { environmentId, id: ThreadId.make("bot"), title: "Builder" };
+  const passing = snapshot({ checksState: "passing" });
+  const ready = link(1, { snapshot: passing });
+
+  it("keeps each ready review across bot runs and drops it when the linked state changes", () => {
+    const other = link(2, { snapshot: { ...passing, reviewDecision: "review-required" } });
+    const running = { ...bot, pullRequests: [ready, other], latestRun: { status: "running" } };
+    expect(readyBotPullRequests([running]).map(({ link }) => link.number)).toEqual([1, 2]);
+
+    for (const change of [
+      { state: "closed" },
+      { state: "merged" },
+      { isDraft: true },
+      { checksState: "pending" },
+      { checksState: "failing" },
+      { checksState: null },
+      { reviewDecision: "changes-requested" },
+      { mergeability: "conflicting" },
+      { rebaseRequired: true },
+    ] as const) {
+      const updated = link(1, { snapshot: { ...passing, ...change } });
+      const result = readyBotPullRequests([{ ...bot, pullRequests: [updated, other] }]);
+      expect(result.map(({ link }) => link.number)).toEqual([2]);
+    }
+    expect(
+      readyBotPullRequests([
+        { ...bot, pullRequests: [link(1), { ...ready, source: "stack-dismissed" }] },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("waits for the current watch if the last snapshot still shows green", () => {
+    const watch = {
+      startedAt: ready.linkedAt,
+      headSha: "head",
+      passed: true,
+      passedChecks: ["build"],
+      failedChecks: [],
+      remarksThrough: ready.linkedAt,
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    };
+    const finished = { ...watch, checksPending: false };
+    for (const pending of [
+      watch,
+      { ...watch, checksPending: true },
+      { ...finished, failedChecks: ["test"] },
+      { ...finished, awaitingApproval: ["build"] },
+      { ...finished, conflicting: true },
+      { ...finished, rebaseRequired: true },
+    ]) {
+      const first = {
+        ...bot,
+        pullRequests: [ready, link(2, { snapshot: passing, watch: finished })],
+      };
+      const watching = {
+        ...bot,
+        id: ThreadId.make("watcher"),
+        pullRequests: [{ ...ready, watch: pending }],
+      };
+      for (const threads of [
+        [first, watching],
+        [watching, first],
+      ]) {
+        expect(readyBotPullRequests(threads).map(({ link }) => link.number)).toEqual([2]);
+      }
+    }
+  });
+
+  it("uses the latest sync across bots, keeping repositories and environments distinct", () => {
+    const second = { ...bot, id: ThreadId.make("second"), pullRequests: [ready] };
+    const first = {
+      ...bot,
+      pullRequests: [
+        ready,
+        { ...ready, repository: "other/repo", url: "https://github.com/other/repo/pull/1" },
+      ],
+    };
+    const remote = { ...second, environmentId: EnvironmentId.make("remote") };
+    expect(readyBotPullRequests([first, second, remote])).toHaveLength(3);
+    const merged = link(1, {
+      snapshot: snapshot({ state: "merged", syncedAt: "2026-01-02T00:00:00.000Z" }),
+    });
+    expect(
+      readyBotPullRequests([{ ...second, pullRequests: [merged] }, first, remote]).map(
+        ({ link }) => link.repository,
+      ),
+    ).toEqual(["other/repo", "pingdotgg/t3code"]);
+  });
+});
 
 describe("threadPullRequestKeysEqual", () => {
   it("recovers Forgejo ports from old stored URLs and keeps separate servers distinct", () => {

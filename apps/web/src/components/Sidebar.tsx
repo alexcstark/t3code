@@ -285,6 +285,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { BotList, BotSetup } from "./bots/BotList";
+import { ReadyBotReviews } from "./bots/ReadyBotReviews";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -3646,6 +3647,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads && bots.length > 0 ? (
+            <ReadyBotReviews
+              bots={bots}
+              onOpen={navigateToThread}
+              environmentLabels={environmentLabelById}
+            />
+          ) : null}
           {!isSearchingThreads && (bots.length > 0 || botProjects.length > 0) ? (
             <BotList
               canCreate={botProjects.length > 0}
