@@ -38,7 +38,7 @@ export const BotLink = Schema.Struct({
 export type BotLink = typeof BotLink.Type;
 
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 4000;
-export const BotAvatarIndex = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 }));
+export const BotAvatarIndex = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 }));
 const Name = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
 const Routine = Schema.Struct({
   id: BotDefinitionId,
