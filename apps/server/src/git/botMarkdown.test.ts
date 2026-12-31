@@ -159,6 +159,15 @@ routines:
     expect(() => parseBotMarkdown(file(""), "other.md")).toThrow();
   });
 
+  it("accepts avatar indices 0 through 16 and rejects out-of-range indices", () => {
+    const maxAvatar = parseBotMarkdown(file("avatar: 16"), "reviewer.md");
+    expect(maxAvatar.avatar).toBe(16);
+    expect(parseBotMarkdown(renderBotMarkdown(maxAvatar), "reviewer.md")).toEqual(maxAvatar);
+
+    expect(() => parseBotMarkdown(file("avatar: 17"), "reviewer.md")).toThrow();
+    expect(() => parseBotMarkdown(file("avatar: -1"), "reviewer.md")).toThrow();
+  });
+
   it.each([
     "runtimeMode: full-access",
     "model: grok-4.7",
