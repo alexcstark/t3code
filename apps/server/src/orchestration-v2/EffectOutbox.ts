@@ -174,6 +174,15 @@ export const PROCESS_BOUND_EFFECT_TYPES = [
   "runtime-request.respond",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
+/** In-turn RPCs that must not head-of-line block Stop or outlive Force stop. */
+export const TURN_CONTROL_EFFECT_TYPES = [
+  "provider-turn.steer",
+  "provider-turn.working-plan",
+  "provider-session.apply-model-selection",
+  "provider-session.apply-thread-title",
+  "runtime-request.respond",
+] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+
 export const OrchestrationEffectStatusV2 = Schema.Literals([
   "pending",
   "running",
@@ -387,6 +396,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               (
                 candidate.effect_type != 'thread-title.generate'
                 AND active.effect_type != 'thread-title.generate'
+                AND NOT (
+                  candidate.effect_type IN ('provider-turn.interrupt', 'delegated-tasks.stop')
+                  AND active.effect_type IN ${sql.in(TURN_CONTROL_EFFECT_TYPES)}
+                )
               )
             )
         )

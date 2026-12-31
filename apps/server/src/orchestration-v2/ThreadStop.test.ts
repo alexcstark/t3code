@@ -18,6 +18,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -2240,4 +2241,323 @@ it.effect.each([
         );
       }).pipe(Effect.provide(layerLive));
     }),
+);
+
+it.effect.each(["stop-then-force-stop", "direct-force-stop", "already-ended-force-stop"] as const)(
+  "Stop bypasses hung turn-control effects and Force stop clears them so follow-ups run (%s)",
+  (mode) =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const cwd = yield* checkpointWorkspace(`thread-stop-hung-steer-${mode}`);
+      const steerEntered = yield* Deferred.make<void>();
+      const steerInterrupted = yield* Deferred.make<void>();
+      const interruptEntered = yield* Deferred.make<void>();
+      const started: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+      const eventQueues = new Map<
+        ProviderSessionId,
+        Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>
+      >();
+      const liveAdapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+        ...adapter,
+        openSession: (input) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+            eventQueues.set(input.providerSessionId, events);
+            return {
+              instanceId,
+              driver,
+              providerSessionId: input.providerSessionId,
+              providerSession: {
+                id: input.providerSessionId,
+                driver,
+                providerInstanceId: instanceId,
+                status: "ready",
+                cwd,
+                model: modelSelection.model,
+                capabilities: CodexProviderCapabilitiesV2,
+                createdAt: now,
+                updatedAt: now,
+                lastError: null,
+              },
+              events: Stream.fromQueue(events),
+              ensureThread: ({ threadId }) =>
+                Effect.succeed({
+                  id: ProviderThreadId.make(
+                    `provider-thread:${input.providerSessionId}:${threadId}`,
+                  ),
+                  driver,
+                  providerInstanceId: instanceId,
+                  providerSessionId: input.providerSessionId,
+                  appThreadId: threadId,
+                  ownerNodeId: null,
+                  nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: null,
+                  lastRunOrdinal: null,
+                  handoffIds: [],
+                  forkedFrom: null,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+              startTurn: (turn) =>
+                Effect.gen(function* () {
+                  started.push(turn);
+                  yield* Queue.offer(events, {
+                    type: "provider_turn.updated",
+                    driver,
+                    providerTurn: {
+                      id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                      providerThreadId: turn.providerThread.id,
+                      nodeId: turn.rootNodeId,
+                      runAttemptId: turn.attemptId,
+                      nativeTurnRef: {
+                        driver,
+                        nativeId: `native:${turn.attemptId}`,
+                        strength: "strong",
+                      },
+                      ordinal: turn.providerTurnOrdinal,
+                      status: "running",
+                      startedAt: now,
+                      completedAt: null,
+                    },
+                  });
+                }),
+              steerTurn: () =>
+                Deferred.succeed(steerEntered, undefined).pipe(
+                  Effect.andThen(Effect.never),
+                  Effect.onInterrupt(() => Deferred.succeed(steerInterrupted, undefined)),
+                ),
+              interruptTurn: () =>
+                Deferred.succeed(interruptEntered, undefined).pipe(Effect.andThen(Effect.never)),
+              respondToRuntimeRequest: () => Effect.die("unused"),
+              readThreadSnapshot: () => Effect.die("unused"),
+              rollbackThread: () => Effect.die("unused"),
+              forkThread: () => Effect.die("unused"),
+            };
+          }),
+      };
+      const layerLive = ThreadManagementService.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerDatabase,
+            ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+            EventStore.layer.pipe(Layer.provide(layerDatabase)),
+            EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+            ProviderReplayHarness.layerWithRegistry(
+              { name: `thread-stop-hung-steer-${mode}` },
+              ProviderAdapterRegistry.layerFromAdapters([liveAdapter]),
+              { databaseLayer: layerDatabase, runEffectWorker: false },
+            ),
+          ),
+        ),
+        Layer.provideMerge(ServerSettings.layerTest()),
+        Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = ThreadId.make(`thread:stop-hung-steer:${mode}`);
+        const runningTurn = orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create:stop-hung-steer:${mode}`),
+          threadId,
+          projectId: ProjectId.make("project:thread-stop"),
+          title: "Stop hung steer",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const firstRunning = yield* runningTurn;
+        yield* send(threadId, "first", "start_immediately");
+        yield* worker.drain();
+        yield* Fiber.join(firstRunning);
+
+        const active = yield* orchestrator.getThreadProjection(threadId);
+        const activeRun = active.runs[0]!;
+        const providerThread = active.providerThreads[0]!;
+        const providerTurn = active.providerTurns[0]!;
+        const providerSessionId = providerThread.providerSessionId!;
+
+        const steerCommandId = CommandId.make(`steer:stop-hung-steer:${mode}`);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: steerCommandId,
+          threadId,
+          messageId: MessageId.make(`message:steer:${mode}`),
+          text: "hows it going here",
+          attachments: [],
+          dispatchMode: { type: "steer_active", targetRunId: activeRun.id },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const siblingIds = [
+          `effect:sibling:working-plan:${mode}`,
+          `effect:sibling:model:${mode}`,
+          `effect:sibling:title:${mode}`,
+          `effect:sibling:runtime-request:${mode}`,
+        ] as const;
+        yield* outbox.enqueue([
+          {
+            id: siblingIds[0],
+            commandId: CommandId.make(`sibling:working-plan:${mode}`),
+            threadId,
+            request: {
+              type: "provider-turn.working-plan",
+              providerSessionId,
+              providerThreadId: providerThread.id,
+              providerTurnId: providerTurn.id,
+              runId: activeRun.id,
+              plan: {
+                revision: 1,
+                content: { goal: "goal", summary: "", notes: "", steps: [] },
+              },
+            },
+          },
+          {
+            id: siblingIds[1],
+            commandId: CommandId.make(`sibling:model:${mode}`),
+            threadId,
+            request: {
+              type: "provider-session.apply-model-selection",
+              providerSessionId,
+              providerThreadId: providerThread.id,
+              modelSelection,
+            },
+          },
+          {
+            id: siblingIds[2],
+            commandId: CommandId.make(`sibling:title:${mode}`),
+            threadId,
+            request: {
+              type: "provider-session.apply-thread-title",
+              title: "Renamed",
+            },
+          },
+          {
+            id: siblingIds[3],
+            commandId: CommandId.make(`sibling:runtime-request:${mode}`),
+            threadId,
+            request: {
+              type: "runtime-request.respond",
+              providerSessionId,
+              requestId: RuntimeRequestId.make(`req:stop-hung-steer:${mode}`),
+              decision: "accept",
+            },
+          },
+        ]);
+
+        const steerFiber = yield* worker.runOnce().pipe(Effect.forkChild);
+        yield* Deferred.await(steerEntered);
+
+        if (mode === "stop-then-force-stop") {
+          const stopCommandId = CommandId.make(`stop:stop-hung-steer:${mode}`);
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: stopCommandId,
+            threadId,
+          });
+
+          // Stop must be claimable immediately without waiting on the hung steer or sibling RPCs.
+          const interruptFiber = yield* worker.runOnce().pipe(Effect.forkChild);
+          const interruptClaimed = yield* Effect.raceFirst(
+            Deferred.await(interruptEntered).pipe(Effect.as(true as const)),
+            Fiber.join(interruptFiber),
+          );
+          assert.isTrue(
+            interruptClaimed,
+            "provider-turn.interrupt was blocked behind the hung steer",
+          );
+          yield* TestClock.adjust(ProviderSessionManager.PROVIDER_INTERRUPT_TIMEOUT_MS);
+          yield* Fiber.join(interruptFiber);
+
+          const [interruptEffect] = yield* outbox.listByCommandId(stopCommandId);
+          assert.equal(interruptEffect?.status, "succeeded");
+          const stopped = yield* orchestrator.getThreadProjection(threadId);
+          const interruptRequest = stopped.turnItems.find(
+            (item) => item.type === "run_interrupt_request",
+          );
+          assert.isTrue(
+            interruptRequest?.type === "run_interrupt_request" &&
+              interruptRequest.unresponsiveAt !== undefined,
+            "expected Force stop to surface after Stop timed out on the unresponsive provider",
+          );
+        }
+
+        if (mode === "already-ended-force-stop") {
+          // A prior settle ended the run while steer remained wedged; Force stop emits no events
+          // and no effects yet must still commit its cancellation of wedged turn-control RPCs.
+          yield* orchestrator.dispatch({
+            type: "thread.background-work.settle",
+            commandId: CommandId.make(`prior-settle:${mode}`),
+            threadId,
+            providerThreadId: providerThread.id,
+            providerTurnId: providerTurn.id,
+          });
+        }
+
+        yield* threads.forceStopThread({ threadId });
+        const [steerEffect] = yield* outbox.listByCommandId(steerCommandId);
+        assert.equal(steerEffect?.status, "cancelled");
+        for (const id of siblingIds) {
+          const sibling = yield* outbox.get(id);
+          assert.equal(sibling._tag === "Some" ? sibling.value.status : undefined, "cancelled");
+        }
+        assert.isTrue(yield* Fiber.join(steerFiber));
+        yield* Deferred.await(steerInterrupted);
+        yield* worker.drain();
+
+        yield* send(threadId, "second", "start_immediately");
+        yield* worker.drain();
+        assert.deepEqual(
+          started.map((turn) => turn.runOrdinal),
+          [1, 2],
+        );
+      }).pipe(Effect.provide(layerLive));
+    }),
+);
+
+it.effect(
+  "Stop before provider turn start cancels hung turn-control effects ahead of provider-turn.start",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("thread:stop-before-start-hung-metadata");
+      yield* createWatchingThread(threadId, 42);
+      yield* outbox.enqueue([
+        {
+          id: "effect:hung-title-before-start",
+          commandId: CommandId.make("cmd:hung-title-before-start"),
+          threadId,
+          request: { type: "provider-session.apply-thread-title", title: "Renamed" },
+        },
+      ]);
+      yield* send(threadId, "first", "start_immediately");
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("stop:before-start-hung-metadata"),
+        threadId,
+      });
+
+      const titleEffect = yield* outbox.get("effect:hung-title-before-start");
+      assert.equal(titleEffect._tag === "Some" ? titleEffect.value.status : undefined, "cancelled");
+    }).pipe(Effect.provide(layerTest)),
 );
