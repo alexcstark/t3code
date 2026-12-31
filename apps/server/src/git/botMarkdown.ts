@@ -29,6 +29,7 @@ const HeaderModel = Schema.Struct({
 const Header = Schema.Struct({
   version: Schema.Literal(1),
   id: BotDefinitionId,
+  parent: Schema.optional(BotDefinitionId),
   name: Schema.String,
   avatar: Schema.optional(BotDefinition.fields.avatar),
   model: Schema.optional(HeaderModel),
@@ -111,8 +112,10 @@ export function parseBotMarkdown(markdown: string, filename: string) {
   if (doc.errors.length || doc.warnings.length) throw new Error("Invalid YAML.");
   const data = decodeHeader(doc.toJS({ maxAliasCount: 0 }));
   if (filename !== data.id + ".md") throw new Error("File name and id must match.");
+  if (data.parent === data.id) throw new Error("A bot cannot be its own parent.");
   return decodeDefinition({
     id: data.id,
+    ...(data.parent ? { parent: data.parent } : {}),
     name: data.name,
     avatar: data.avatar ?? 1,
     ...(data.model ? { model: parseModel(data.model) } : {}),
@@ -130,6 +133,7 @@ export function parseBotMarkdown(markdown: string, filename: string) {
 }
 
 export function renderBotMarkdown(definition: BotDefinition) {
+  if (definition.parent === definition.id) throw new Error("A bot cannot be its own parent.");
   const routines = definition.routines.map(({ id, name, prompt, schedule, session }) => {
     const rest = { ...(session ? { session } : {}), prompt };
     if (schedule.type === "webhook") {
@@ -152,6 +156,7 @@ export function renderBotMarkdown(definition: BotDefinition) {
     {
       version: 1,
       id: definition.id,
+      ...(definition.parent ? { parent: definition.parent } : {}),
       name: definition.name,
       avatar: definition.avatar,
       ...(definition.model ? { model: renderModel(definition.model) } : {}),

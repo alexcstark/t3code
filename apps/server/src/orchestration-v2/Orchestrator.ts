@@ -4070,6 +4070,65 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { concurrency: 1, discard: true },
     );
 
+  const MAX_BOT_PARENT_DEPTH = 8;
+
+  const validateBotParent = Effect.fn("orchestrationV2.validateBotParent")(function* (
+    command: Pick<OrchestrationV2Command, "commandId" | "type">,
+    threadId: ThreadId,
+    parentBotThreadId: ThreadId,
+  ) {
+    if (parentBotThreadId === threadId) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A bot cannot be its own parent.",
+      });
+    }
+
+    const visited = new Set<ThreadId>([threadId]);
+    let currentId: ThreadId | undefined = parentBotThreadId;
+    let depth = 0;
+
+    while (currentId !== undefined) {
+      if (visited.has(currentId)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Bot nesting cannot form a cycle.",
+        });
+      }
+      visited.add(currentId);
+      depth += 1;
+      if (depth > MAX_BOT_PARENT_DEPTH) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Bot nesting cannot exceed ${MAX_BOT_PARENT_DEPTH} levels.`,
+        });
+      }
+
+      const candidate: OrchestrationV2AppThread | null = yield* findThread(currentId);
+      if (depth === 1) {
+        if (
+          candidate === null ||
+          candidate.deletedAt !== null ||
+          candidate.archivedAt !== null ||
+          !candidate.bot
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Choose an active, unarchived bot as the parent.",
+          });
+        }
+      } else if (candidate === null || candidate.deletedAt !== null || !candidate.bot) {
+        break;
+      }
+
+      currentId = candidate.bot.parentBotThreadId;
+    }
+  });
+
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -4087,6 +4146,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: "A workflow run cannot be a bot.",
       });
+    }
+
+    if (command.bot?.parentBotThreadId !== undefined) {
+      yield* validateBotParent(command, command.threadId, command.bot.parentBotThreadId);
     }
 
     // Tombstones reserve their ids too; recreating one would overwrite its history.
@@ -4743,6 +4806,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: "Choose an unarchived, top-level thread for a bot.",
         });
+      }
+      if (command.botUpdate.profile?.parentBotThreadId !== undefined) {
+        yield* validateBotParent(
+          command,
+          command.threadId,
+          command.botUpdate.profile.parentBotThreadId,
+        );
       }
     }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {

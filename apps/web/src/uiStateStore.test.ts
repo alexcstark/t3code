@@ -11,6 +11,7 @@ import {
   persistState,
   reorderProjects,
   resolveProjectExpanded,
+  setBotExpanded,
   setProjectExpanded,
   type UiState,
 } from "./uiStateStore";
@@ -18,6 +19,7 @@ import {
 function makeUiState(overrides: Partial<UiState> = {}): UiState {
   return {
     projectExpandedById: {},
+    botExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
     threadLastVisitedAtById: {},
@@ -120,6 +122,7 @@ describe("parsePersistedState", () => {
       projectExpandedById: {
         logical: false,
       },
+      botExpandedById: {},
       projectOrder: ["physical-b", "physical-a"],
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
@@ -231,6 +234,7 @@ describe("uiStateStore persistence", () => {
       projectExpandedById: {
         logical: false,
       },
+      botExpandedById: {},
       projectOrder: ["physical-b", "physical-a"],
       threadLastVisitedAtById: {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
@@ -285,6 +289,22 @@ describe("uiStateStore persistence", () => {
     expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual(keys);
     useUiStateStore.getState().setSidebarProjectScopeKeys(keys);
     expect(setWindowProjectScope).toHaveBeenCalledWith(keys);
+  });
+
+  it("persists bot expansion state defaulting to collapsed", () => {
+    const state = makeUiState();
+    const expanded = setBotExpanded(state, "env:lead-1", true);
+    expect(expanded.botExpandedById).toEqual({ "env:lead-1": true });
+    expect(setBotExpanded(expanded, "env:lead-1", true)).toBe(expanded);
+
+    persistState(expanded);
+    const persisted = JSON.parse(
+      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+    ) as PersistedUiState;
+    expect(parsePersistedState(persisted).botExpandedById).toEqual({ "env:lead-1": true });
+
+    const collapsed = setBotExpanded(expanded, "env:lead-1", false);
+    expect(collapsed.botExpandedById).toEqual({ "env:lead-1": false });
   });
 
   it("keeps a single-project scope readable by older clients", () => {

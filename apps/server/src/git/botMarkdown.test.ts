@@ -139,6 +139,22 @@ routines:
     expect(parseBotMarkdown(renderedMinimal, "reviewer.md")).toEqual(withoutOptions);
   });
 
+  it("round trips the optional parent bot id and rejects self-parenting", () => {
+    const definition = parseBotMarkdown(file("parent: portfolio-manager"), "reviewer.md");
+    expect(definition.parent).toBe("portfolio-manager");
+    const rendered = renderBotMarkdown(definition);
+    expect(rendered).toContain("parent: portfolio-manager");
+    expect(parseBotMarkdown(rendered, "reviewer.md")).toEqual(definition);
+
+    const topLevel = parseBotMarkdown(file(""), "reviewer.md");
+    expect(topLevel.parent).toBeUndefined();
+    expect(renderBotMarkdown(topLevel)).not.toContain("parent:");
+
+    expect(() => parseBotMarkdown(file("parent: reviewer"), "reviewer.md")).toThrow();
+    expect(() => renderBotMarkdown({ ...topLevel, parent: topLevel.id })).toThrow();
+    expect(() => parseBotMarkdown(file("parent: ../lead"), "reviewer.md")).toThrow();
+  });
+
   it("requires a matching file name", () => {
     expect(() => parseBotMarkdown(file(""), "other.md")).toThrow();
   });

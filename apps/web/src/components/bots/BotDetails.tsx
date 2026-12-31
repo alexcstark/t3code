@@ -1,4 +1,4 @@
-import { useProjects } from "~/state/entities";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
@@ -7,7 +7,11 @@ import { useBotResult } from "./useBotResult";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ThreadStructure, ThreadStructureThread } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentThreadShell,
+  ThreadStructure,
+  ThreadStructureThread,
+} from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -19,6 +23,7 @@ import {
   type ProviderOptionSelections,
   type ScheduledTask,
   type ThreadBotProfile,
+  type ThreadId,
 } from "@t3tools/contracts";
 import {
   createModelSelection,
@@ -38,6 +43,7 @@ import {
   Cpu,
   GitFork,
   GitBranch,
+  Network,
   Pause,
   Pencil,
   Play,
@@ -66,10 +72,20 @@ import {
   DialogFooter,
   DialogDescription,
 } from "../ui/dialog";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { BotAvatar, BotFields } from "./BotAvatar";
+import { BotStatus } from "./BotList";
+import {
+  botTreeKey,
+  buildBotTree,
+  descendantBotIds,
+  findBotTreeNode,
+  resolveParentBot,
+} from "./botTree";
 
+const NONE_PARENT_BOT = "__none__";
 const BotGitDialog = lazy(() => import("./BotGitDialog"));
 const RoutineEditor = lazy(() => import("./RoutineEditor"));
 type Bot = NonNullable<ThreadStructureThread["bot"]>;
@@ -83,12 +99,20 @@ type BotProps = {
 
 function BotEditor({
   edit,
+  parentCandidates,
+  initialParentId,
   save,
   close,
   busy,
 }: {
   edit: Edit;
-  save: (profile: ThreadBotProfile | null, title?: string) => void;
+  parentCandidates: readonly EnvironmentThreadShell[];
+  initialParentId: ThreadId | null;
+  save: (
+    profile: ThreadBotProfile | null,
+    title?: string,
+    options?: { readonly parentChanged?: boolean },
+  ) => void;
   close: () => void;
   busy: boolean;
 }) {
@@ -97,25 +121,45 @@ function BotEditor({
   const [name, setName] = useState(edit.title);
   const [avatar, setAvatar] = useState(bot.avatar);
   const [instructions, setInstructions] = useState(bot.instructions);
+  const [parentBotThreadId, setParentBotThreadId] = useState<ThreadId | null>(initialParentId);
   const [value, setValue] = useState(typeof field === "number" ? (bot.memories[field] ?? "") : "");
   const [removing, setRemoving] = useState(false);
   const old = typeof field === "number" && field < bot.memories.length;
+  const selectedParent =
+    parentCandidates.find((candidate) => candidate.id === parentBotThreadId) ?? null;
   const submit = (removeMemory = false) => {
     if (removing) {
       save(null);
       return;
     }
     if (field === "profile") {
+      const parentChanged = parentBotThreadId !== initialParentId;
+      const nextParentId = parentChanged
+        ? (selectedParent?.id ?? undefined)
+        : bot.parentBotThreadId;
       save(
-        { avatar, instructions: instructions.trim(), memories: bot.memories, paused: bot.paused },
+        {
+          avatar,
+          instructions: instructions.trim(),
+          memories: bot.memories,
+          paused: bot.paused,
+          ...(nextParentId ? { parentBotThreadId: nextParentId } : {}),
+        },
         name.trim() === edit.title ? undefined : name.trim(),
+        { parentChanged },
       );
       return;
     }
     if (typeof field === "number") {
       const memories = [...bot.memories];
       memories.splice(field, 1, ...(removeMemory ? [] : [value.trim()]));
-      save({ avatar: bot.avatar, instructions: bot.instructions, paused: bot.paused, memories });
+      save({
+        avatar: bot.avatar,
+        instructions: bot.instructions,
+        paused: bot.paused,
+        memories,
+        ...(bot.parentBotThreadId ? { parentBotThreadId: bot.parentBotThreadId } : {}),
+      });
     }
   };
   return (
@@ -156,6 +200,42 @@ function BotEditor({
                     onAvatar={setAvatar}
                     onInstructions={setInstructions}
                   />
+                  {parentCandidates.length > 0 || initialParentId !== null ? (
+                    <div className="grid gap-1.5 text-sm">
+                      {gt("Parent bot")}
+                      <Select
+                        value={selectedParent ? selectedParent.id : NONE_PARENT_BOT}
+                        disabled={busy}
+                        onValueChange={(nextValue) =>
+                          setParentBotThreadId(
+                            !nextValue || nextValue === NONE_PARENT_BOT
+                              ? null
+                              : (nextValue as ThreadId),
+                          )
+                        }
+                      >
+                        <SelectTrigger aria-label={gt("Parent bot")}>
+                          <SelectValue>
+                            {selectedParent ? selectedParent.title : gt("None (top-level)")}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value={NONE_PARENT_BOT} label={gt("None (top-level)")}>
+                            {gt("None (top-level)")}
+                          </SelectItem>
+                          {parentCandidates.map((candidate) => (
+                            <SelectItem
+                              key={candidate.id}
+                              value={candidate.id}
+                              label={candidate.title}
+                            >
+                              {candidate.title}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    </div>
+                  ) : null}
                   <div>
                     <Button
                       variant="ghost-destructive"
@@ -360,6 +440,28 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
   const project = useProjects().find(
     (p) => p.id === thread.projectId && p.environmentId === environmentId,
   );
+  const shells = useQuietThreadShells();
+  const envBots = shells.filter(
+    (shell) =>
+      shell.environmentId === environmentId &&
+      shell.bot !== undefined &&
+      shell.archivedAt === null &&
+      shell.deletedAt === null,
+  );
+  const botTree = buildBotTree(envBots);
+  const parentBot = resolveParentBot(envBots, environmentId, thread.id);
+  const childBots =
+    findBotTreeNode(botTree, botTreeKey({ environmentId, id: thread.id }))?.children.map(
+      (child) => child.thread,
+    ) ?? [];
+  const descendants = descendantBotIds(envBots, environmentId, thread.id);
+  const parentCandidates = envBots.filter(
+    (candidate) => candidate.id !== thread.id && !descendants.has(candidate.id),
+  );
+  const initialParentId =
+    bot.parentBotThreadId && parentCandidates.some((c) => c.id === bot.parentBotThreadId)
+      ? bot.parentBotThreadId
+      : (parentBot?.id ?? null);
   const [workspace, setWorkspace] = useState(false);
   const edit = (field: Edit["field"]) => setEditor({ field, bot, title: thread.title });
   const saveModel = async (nextModelSelection: ModelSelection) => {
@@ -390,9 +492,41 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         nextOptions,
       ),
     );
-  const save = async (profile: ThreadBotProfile | null, title?: string) => {
+  const save = async (
+    profile: ThreadBotProfile | null,
+    title?: string,
+    options?: { readonly parentChanged?: boolean },
+  ) => {
     if (!canOperate || busy) return;
     setBusy(true);
+    let nextProfile = profile;
+    if (profile && bot.link) {
+      const sharedMemories = bot.link.sharedMemories.filter((memory) =>
+        profile.memories.includes(memory),
+      );
+      if (options?.parentChanged) {
+        const chosenParent = profile.parentBotThreadId
+          ? envBots.find((candidate) => candidate.id === profile.parentBotThreadId)
+          : undefined;
+        const { parent: _droppedParent, ...restLink } = bot.link;
+        nextProfile = {
+          ...profile,
+          link: {
+            ...restLink,
+            ...(chosenParent?.bot?.source?.id ? { parent: chosenParent.bot.source.id } : {}),
+            sharedMemories,
+          },
+        };
+      } else {
+        nextProfile = {
+          ...profile,
+          link: {
+            ...bot.link,
+            sharedMemories,
+          },
+        };
+      }
+    }
     const result = await update({
       environmentId,
       input: {
@@ -400,18 +534,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         ...(title === undefined ? {} : { title }),
         botUpdate: {
           expectedRevision: editor?.bot.revision ?? bot.revision,
-          profile:
-            profile && bot.link
-              ? {
-                  ...profile,
-                  link: {
-                    ...bot.link,
-                    sharedMemories: bot.link.sharedMemories.filter((memory) =>
-                      profile.memories.includes(memory),
-                    ),
-                  },
-                }
-              : profile,
+          profile: nextProfile,
         },
       },
     });
@@ -445,6 +568,16 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
               <span className="truncate">{bot.paused ? gt("Paused") : environment?.label}</span> ·{" "}
               {messages(runtimeModeConfig[thread.runtimeMode].label)}
             </div>
+            {parentBot ? (
+              <Link
+                to="/$environmentId/$threadId"
+                params={buildThreadRouteParams(scopeThreadRef(environmentId, parentBot.id))}
+                className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <BotAvatar index={parentBot.bot?.avatar ?? 0} size={13} />
+                <span className="truncate">{gt("Under {name}", { name: parentBot.title })}</span>
+              </Link>
+            ) : null}
           </div>
           {canOperate ? (
             <Button
@@ -459,6 +592,7 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
                   instructions: bot.instructions,
                   memories,
                   paused: !bot.paused,
+                  ...(bot.parentBotThreadId ? { parentBotThreadId: bot.parentBotThreadId } : {}),
                 })
               }
             >
@@ -593,6 +727,33 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         </Suspense>
       ) : null}
       <Routines environmentId={environmentId} thread={thread} bot={bot} />
+      {childBots.length > 0 ? (
+        <section className="space-y-2.5 px-4 py-3.5">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <Network size={15} className="text-muted-foreground" />
+            {gt("Sub-bots")}
+            <span className="flex-1 text-xs text-muted-foreground">{childBots.length}</span>
+          </div>
+          <ul role="list" className="space-y-1">
+            {childBots.map((child) => (
+              <li key={child.id}>
+                <Link
+                  className="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent hover:text-foreground"
+                  to="/$environmentId/$threadId"
+                  params={buildThreadRouteParams(scopeThreadRef(environmentId, child.id))}
+                >
+                  <BotAvatar index={child.bot?.avatar ?? 0} size={18} />
+                  <span className="min-w-0 flex-1 truncate">{child.title}</span>
+                  <span className="flex shrink-0 items-center text-2xs text-muted-foreground">
+                    <BotStatus thread={child} />
+                  </span>
+                  <ChevronRight size={14} className="shrink-0 text-muted-foreground" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {jobs.length > 0 ? (
         <section className="space-y-3 px-4 py-4">
           <div className="flex items-center gap-2 text-sm font-medium">
@@ -629,7 +790,14 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         </section>
       ) : null}
       {editor ? (
-        <BotEditor edit={editor} save={save} close={() => setEditor(null)} busy={busy} />
+        <BotEditor
+          edit={editor}
+          parentCandidates={parentCandidates}
+          initialParentId={initialParentId}
+          save={save}
+          close={() => setEditor(null)}
+          busy={busy}
+        />
       ) : null}
     </div>
   );

@@ -702,6 +702,195 @@ it.effect(
 );
 
 it.effect(
+  "validates parentBotThreadId on create/update, rejects cycles and depth > 8, and leaves children intact on parent archive/delete",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const projectId = ProjectId.make("project:nested-bots");
+      const baseProfile = {
+        avatar: 1,
+        paused: false,
+        instructions: "Coordinate work",
+        memories: [] as string[],
+      };
+
+      const createBot = (
+        id: string,
+        title: string,
+        extra: Partial<typeof baseProfile> & {
+          parentBotThreadId?: ThreadId;
+          link?: {
+            projectId: ProjectId;
+            branch: string;
+            id: string;
+            parent?: string;
+            origin: string;
+            blob: string;
+            sharedMemories: string[];
+            routines: [];
+          };
+        } = {},
+      ) =>
+        orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create-${id}`),
+          threadId: ThreadId.make(id),
+          projectId,
+          title,
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+          bot: { ...baseProfile, ...extra },
+        });
+
+      const leadId = ThreadId.make("thread:bot-lead");
+      const childId = ThreadId.make("thread:bot-child");
+      const grandId = ThreadId.make("thread:bot-grand");
+      const regularId = ThreadId.make("thread:regular");
+
+      yield* createBot(leadId, "Lead Bot");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-regular"),
+        threadId: regularId,
+        projectId,
+        title: "Regular Thread",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      // Reject self-parenting, missing target, and non-bot target on create.
+      yield* Effect.flip(
+        createBot("thread:bot-self", "Self", {
+          parentBotThreadId: ThreadId.make("thread:bot-self"),
+        }),
+      );
+      yield* Effect.flip(
+        createBot("thread:bot-missing", "Missing", {
+          parentBotThreadId: ThreadId.make("thread:does-not-exist"),
+        }),
+      );
+      yield* Effect.flip(
+        createBot("thread:bot-nonbot", "NonBot", { parentBotThreadId: regularId }),
+      );
+
+      // Valid child creation projects parentBotThreadId and link.parent into botSummary.
+      const blob = "a".repeat(40);
+      yield* createBot(childId, "Child Bot", {
+        parentBotThreadId: leadId,
+        link: {
+          projectId,
+          branch: "main",
+          id: "child-bot",
+          parent: "lead-bot",
+          origin: "https://example.invalid/bots.git",
+          blob,
+          sharedMemories: [],
+          routines: [],
+        },
+      });
+      assert.deepEqual((yield* projections.getThreadShell(childId))?.botSummary, {
+        avatar: 1,
+        paused: false,
+        parentBotThreadId: leadId,
+        source: {
+          projectId,
+          branch: "main",
+          id: "child-bot",
+          parent: "lead-bot",
+        },
+      });
+
+      yield* createBot(grandId, "Grand Bot", { parentBotThreadId: childId });
+
+      // Reject self-parenting and cycles (2-cycle and 3-cycle) on update.
+      const leadRev = (yield* projections.getThread(leadId)).bot!.revision;
+      yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("lead-self"),
+          threadId: leadId,
+          botUpdate: {
+            expectedRevision: leadRev,
+            profile: { ...baseProfile, parentBotThreadId: leadId },
+          },
+        }),
+      );
+      yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("lead-cycle-2"),
+          threadId: leadId,
+          botUpdate: {
+            expectedRevision: leadRev,
+            profile: { ...baseProfile, parentBotThreadId: childId },
+          },
+        }),
+      );
+      yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("lead-cycle-3"),
+          threadId: leadId,
+          botUpdate: {
+            expectedRevision: leadRev,
+            profile: { ...baseProfile, parentBotThreadId: grandId },
+          },
+        }),
+      );
+
+      // Enforce depth cap of 8 (grandId is already at depth 2; levels 3..8 succeed, level 9 fails).
+      let prevId: ThreadId = grandId;
+      for (let depth = 3; depth <= 8; depth++) {
+        const nextId = ThreadId.make(`thread:bot-depth-${depth}`);
+        yield* createBot(nextId, `Depth ${depth}`, { parentBotThreadId: prevId });
+        prevId = nextId;
+      }
+      yield* Effect.flip(createBot("thread:bot-depth-9", "Depth 9", { parentBotThreadId: prevId }));
+
+      // Archiving the parent rejects new children targeting it, but leaves existing children intact.
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-lead"),
+        threadId: leadId,
+      });
+      assert.equal((yield* projections.getThread(childId)).bot?.parentBotThreadId, leadId);
+      yield* Effect.flip(
+        createBot("thread:bot-under-archived", "Under Archived", { parentBotThreadId: leadId }),
+      );
+
+      // Unarchiving restores the parent cleanly.
+      yield* orchestrator.dispatch({
+        type: "thread.unarchive",
+        commandId: CommandId.make("unarchive-lead"),
+        threadId: leadId,
+      });
+      assert.equal((yield* projections.getThread(childId)).bot?.parentBotThreadId, leadId);
+
+      // Deleting the parent rejects new children targeting it, while leaving existing children intact.
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete-lead"),
+        threadId: leadId,
+      });
+      assert.equal((yield* projections.getThread(childId)).bot?.parentBotThreadId, leadId);
+      yield* Effect.flip(
+        createBot("thread:bot-under-deleted", "Under Deleted", { parentBotThreadId: leadId }),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
   "dispatches metadata, queue resume and request controls without hydrating unrelated history",
   () =>
     Effect.gen(function* () {

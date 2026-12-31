@@ -279,6 +279,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { BotList, BotSetup } from "./bots/BotList";
+import { buildBotTree, flattenVisibleBots } from "./bots/botTree";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -526,6 +527,8 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
+  const botExpandedById = useUiStateStore((store) => store.botExpandedById);
+  const setBotExpanded = useUiStateStore((store) => store.setBotExpanded);
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: SETTLED_TAIL_INITIAL_COUNT,
@@ -605,8 +608,10 @@ function useSidebarThreads(input: {
               : EMPTY_THREADS,
           };
         });
+  const botTree = buildBotTree(partition.bots);
+  const visibleBots = flattenVisibleBots(botTree, botExpandedById, routeRowThreadKey);
   const orderedThreads = [
-    ...partition.bots,
+    ...visibleBots,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -627,6 +632,9 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    botTree,
+    botExpandedById,
+    setBotExpanded,
     threads,
     workingShelfEnabled,
     searchableThreads: [
@@ -1424,6 +1432,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [botEditor, setBotEditor] = useState<EnvironmentThreadShell | "new" | null>(null);
   const {
     bots,
+    botTree,
+    botExpandedById,
+    setBotExpanded,
     workingShelfEnabled,
     pinnedThreads,
     draggableThreadKeys,
@@ -3608,6 +3619,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <BotList
               canCreate={botProjects.length > 0}
               bots={bots}
+              botTree={botTree}
+              expandedById={botExpandedById}
+              onToggleExpanded={setBotExpanded}
               activeKey={routeRowThreadKey}
               revealRef={revealActiveRow}
               onOpen={navigateToThread}
@@ -3619,6 +3633,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {botEditor ? (
             <BotSetup
               thread={botEditor === "new" ? null : botEditor}
+              bots={bots}
               projects={botProjects}
               preferred={
                 (currentBotProject && {

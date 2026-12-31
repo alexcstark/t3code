@@ -27,6 +27,7 @@ export const BotSource = Schema.Struct({
   projectId: ProjectId,
   branch: Branch,
   id: BotDefinitionId,
+  parent: Schema.optional(BotDefinitionId),
 });
 export const BotLink = Schema.Struct({
   ...BotSource.fields,
@@ -94,6 +95,7 @@ export const BotModelSelection = Schema.Struct({
 
 export const BotDefinition = Schema.Struct({
   id: BotDefinitionId,
+  parent: Schema.optional(BotDefinitionId),
   name: Name,
   avatar: BotAvatarIndex,
   model: Schema.optional(BotModelSelection),

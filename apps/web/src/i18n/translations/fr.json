@@ -12963,5 +12963,12 @@
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
   "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
-  "724a9c0b31c91d02": "Le fournisseur {provider} n'est pas disponible sur ce serveur. L'importation conservera le modèle local ou par défaut."
+  "724a9c0b31c91d02": "Le fournisseur {provider} n'est pas disponible sur ce serveur. L'importation conservera le modèle local ou par défaut.",
+  "d738bf1bc6ba398f": "Bot parent",
+  "c9bb2f91ab9bd6fc": "Aucun (niveau supérieur)",
+  "16a50cfc7cc4705b": "Sous {name}",
+  "320732b7e59b9f25": "Sous-bots",
+  "d01ec5c6daa3367c": "Bot parent : {parent}",
+  "452ad8f0ebb61830": "Masquer les sous-bots de {name}",
+  "290a2713ef24ba55": "Afficher les sous-bots de {name}"
 }

@@ -12,6 +12,7 @@ import {
   AuthSourceControlWriteScope,
   type EnvironmentId,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useGT } from "gt-react";
@@ -34,23 +35,26 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { BotAvatar, BotFields } from "./BotAvatar";
+import {
+  botNeedsYou,
+  buildBotTree,
+  summarizeSubtreeStatus,
+  visibleBotChildren,
+  type BotSubtreeAttention,
+  type BotTreeNode,
+} from "./botTree";
 
 const BotGitDialog = lazy(() => import("./BotGitDialog"));
+const NONE_PARENT_BOT = "__none__";
 
 interface Navigation {
   readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }
 
-function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
+export function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
   const gt = useGT();
-  if (
-    thread.hasPendingApprovals ||
-    thread.hasPendingUserInput ||
-    thread.pendingSubagentRequest ||
-    thread.hasActionableProposedPlan ||
-    (thread.pendingGuestMessageCount ?? 0) > 0
-  )
+  if (botNeedsYou(thread))
     return (
       <span className="flex items-center gap-1.5 text-warning-foreground">
         <span className="hidden size-1.5 rounded-full bg-current @3xs/bots:block" />
@@ -72,8 +76,163 @@ function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
   return gt("Idle");
 }
 
+function attentionDotClass(attention: BotSubtreeAttention): string | null {
+  switch (attention) {
+    case "needs-you":
+      return "bg-warning-foreground";
+    case "failed":
+      return "bg-destructive";
+    case "working":
+      return "bg-info-foreground";
+    case "unread":
+      return "bg-primary";
+    case "idle":
+      return null;
+  }
+}
+
+function BotTreeRow({
+  node,
+  depth,
+  activeKey,
+  expandedById,
+  onToggleExpanded,
+  revealRef,
+  onOpen,
+  onContextMenu,
+  environmentLabels,
+}: Navigation & {
+  node: BotTreeNode;
+  depth: number;
+  activeKey: string | null;
+  expandedById: Readonly<Record<string, boolean>>;
+  onToggleExpanded: (botKey: string, expanded: boolean) => void;
+  revealRef: (row: HTMLElement | null, threadKey: string) => (() => void) | undefined;
+  onContextMenu: (ref: ScopedThreadRef, position: { x: number; y: number }) => void;
+}) {
+  const gt = useGT();
+  const { thread, key } = node;
+  const ref = scopeThreadRef(thread.environmentId, thread.id);
+  const hasChildren = node.children.length > 0;
+  const isExpanded = expandedById[key] === true;
+  const visibleChildren = visibleBotChildren(node, expandedById, activeKey);
+  const childrenListId = `bot-sub-bots-${key}`;
+  const subtreeSummary = hasChildren && !isExpanded ? summarizeSubtreeStatus(node.children) : null;
+  const dotClass = subtreeSummary ? attentionDotClass(subtreeSummary.highest) : null;
+  const toggleLabel = isExpanded
+    ? gt("Hide sub-bots of {name}", { name: thread.title })
+    : gt("Show sub-bots of {name}", { name: thread.title });
+
+  return (
+    <li>
+      <div
+        className={cn(
+          "flex w-full items-center rounded-lg text-sm text-sidebar-foreground",
+          depth > 0 ? "h-9" : "h-11",
+          activeKey === key
+            ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+            : "hover:bg-sidebar-row-hover",
+        )}
+      >
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                ref={activeKey === key ? (row) => revealRef(row, key) : undefined}
+                data-thread-key={key}
+                aria-current={activeKey === key ? "page" : undefined}
+                onClick={() => onOpen(ref)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onContextMenu(ref, { x: event.clientX, y: event.clientY });
+                }}
+                className={cn(
+                  "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left @3xs/bots:gap-2.5",
+                  hasChildren
+                    ? "rounded-l-lg pl-2 pr-1 @3xs/bots:pl-2.5"
+                    : "rounded-lg px-2 @3xs/bots:px-2.5",
+                )}
+              >
+                <BotAvatar index={thread.bot?.avatar ?? 0} size={depth > 0 ? 20 : 24} />
+                <span className="min-w-0 flex-1 truncate tracking-tight @3xs/bots:tracking-normal">
+                  {thread.title}
+                </span>
+                <span className="flex shrink-0 items-center text-2xs text-sidebar-muted-foreground">
+                  <BotStatus thread={thread} />
+                </span>
+              </button>
+            }
+          />
+          <TooltipPopup side="right">
+            {thread.title} · {environmentLabels.get(thread.environmentId) ?? thread.environmentId}
+          </TooltipPopup>
+        </Tooltip>
+        {hasChildren ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={visibleChildren.length > 0 ? childrenListId : undefined}
+                  aria-label={toggleLabel}
+                  onClick={() => onToggleExpanded(key, !isExpanded)}
+                  className="flex h-full shrink-0 cursor-pointer items-center gap-1 rounded-r-lg px-2 text-sidebar-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  {subtreeSummary ? (
+                    <>
+                      {dotClass ? (
+                        <span className={cn("size-1.5 rounded-full", dotClass)} aria-hidden />
+                      ) : null}
+                      <span className="text-2xs tabular-nums" aria-hidden>
+                        {subtreeSummary.totalCount}
+                      </span>
+                    </>
+                  ) : null}
+                  {isExpanded ? (
+                    <ChevronDown size={14} aria-hidden />
+                  ) : (
+                    <ChevronRight size={14} aria-hidden />
+                  )}
+                </button>
+              }
+            />
+            <TooltipPopup side="right">{toggleLabel}</TooltipPopup>
+          </Tooltip>
+        ) : null}
+      </div>
+      {visibleChildren.length > 0 ? (
+        <ul
+          id={childrenListId}
+          role="list"
+          className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border/70 pl-2"
+        >
+          {visibleChildren.map((child) => (
+            <BotTreeRow
+              key={child.key}
+              node={child}
+              depth={depth + 1}
+              activeKey={activeKey}
+              expandedById={expandedById}
+              onToggleExpanded={onToggleExpanded}
+              revealRef={revealRef}
+              onOpen={onOpen}
+              onContextMenu={onContextMenu}
+              environmentLabels={environmentLabels}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 export function BotList({
   bots,
+  botTree,
+  expandedById = {},
+  onToggleExpanded,
   activeKey,
   revealRef,
   onOpen,
@@ -83,6 +242,9 @@ export function BotList({
   canCreate,
 }: Navigation & {
   bots: readonly EnvironmentThreadShell[];
+  botTree?: readonly BotTreeNode[];
+  expandedById?: Readonly<Record<string, boolean>>;
+  onToggleExpanded?: (botKey: string, expanded: boolean) => void;
   activeKey: string | null;
   revealRef: (row: HTMLElement | null, threadKey: string) => (() => void) | undefined;
   onNew: () => void;
@@ -91,6 +253,14 @@ export function BotList({
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(true);
+  const [localExpanded, setLocalExpanded] = useState<Record<string, boolean>>({});
+  const effectiveExpanded = onToggleExpanded ? expandedById : localExpanded;
+  const handleToggleExpanded =
+    onToggleExpanded ??
+    ((botKey: string, expanded: boolean) =>
+      setLocalExpanded((prev) => ({ ...prev, [botKey]: expanded })));
+  const roots = botTree ?? buildBotTree(bots);
+
   return (
     <section
       className="@container/bots mb-2 shrink-0 border-b border-sidebar-border pb-2"
@@ -118,49 +288,24 @@ export function BotList({
           </Button>
         ) : null}
       </div>
-      {open
-        ? bots.map((thread) => {
-            const ref = scopeThreadRef(thread.environmentId, thread.id);
-            const key = scopedThreadKey(ref);
-            return (
-              <Tooltip key={key}>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      ref={activeKey === key ? (row) => revealRef(row, key) : undefined}
-                      data-thread-key={key}
-                      aria-current={activeKey === key ? "page" : undefined}
-                      onClick={() => onOpen(ref)}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        onContextMenu(ref, { x: event.clientX, y: event.clientY });
-                      }}
-                      className={cn(
-                        "flex h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm text-sidebar-foreground @3xs/bots:gap-2.5 @3xs/bots:px-2.5",
-                        activeKey === key
-                          ? "bg-sidebar-row-active light:ring-1 light:ring-inset light:ring-sidebar-border/70"
-                          : "hover:bg-sidebar-row-hover",
-                      )}
-                    >
-                      <BotAvatar index={thread.bot?.avatar ?? 0} />
-                      <span className="min-w-0 flex-1 truncate tracking-tight @3xs/bots:tracking-normal">
-                        {thread.title}
-                      </span>
-                      <span className="flex shrink-0 items-center text-2xs text-sidebar-muted-foreground">
-                        <BotStatus thread={thread} />
-                      </span>
-                    </button>
-                  }
-                />
-                <TooltipPopup side="right">
-                  {thread.title} ·{" "}
-                  {environmentLabels.get(thread.environmentId) ?? thread.environmentId}
-                </TooltipPopup>
-              </Tooltip>
-            );
-          })
-        : null}
+      {open && roots.length > 0 ? (
+        <ul role="list" className="flex flex-col gap-0.5">
+          {roots.map((node) => (
+            <BotTreeRow
+              key={node.key}
+              node={node}
+              depth={0}
+              activeKey={activeKey}
+              expandedById={effectiveExpanded}
+              onToggleExpanded={handleToggleExpanded}
+              revealRef={revealRef}
+              onOpen={onOpen}
+              onContextMenu={onContextMenu}
+              environmentLabels={environmentLabels}
+            />
+          ))}
+        </ul>
+      ) : null}
       {open && bots.length === 0 && canCreate ? (
         <button
           type="button"
@@ -181,6 +326,7 @@ function projectKey(project: Pick<EnvironmentProject, "environmentId" | "id">) {
 
 export function BotSetup({
   thread,
+  bots = [],
   projects = [],
   preferred,
   onClose,
@@ -188,6 +334,7 @@ export function BotSetup({
   environmentLabels,
 }: Partial<Navigation> & {
   thread: EnvironmentThreadShell | null;
+  bots?: readonly EnvironmentThreadShell[];
   projects?: readonly EnvironmentProject[];
   preferred?: Pick<EnvironmentProject, "environmentId" | "id"> | null;
   onClose: () => void;
@@ -208,6 +355,7 @@ export function BotSetup({
   const [name, setName] = useState(thread?.title ?? "");
   const [avatar, setAvatar] = useState(1);
   const [instructions, setInstructions] = useState("");
+  const [parentBotThreadId, setParentBotThreadId] = useState<ThreadId | null>(null);
   const [busy, setBusy] = useState(false);
   const [id] = useState(newThreadId);
   const permitted = useEnvironmentScope(environmentId ?? null, AuthOrchestrationOperateScope);
@@ -216,7 +364,22 @@ export function BotSetup({
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const label = (p: EnvironmentProject) =>
     `${p.title} · ${environmentLabels?.get(p.environmentId) ?? p.environmentId}`;
-  const profile = { avatar, instructions: instructions.trim(), memories: [], paused: false };
+  const parentCandidates = bots.filter(
+    (candidate) =>
+      candidate.environmentId === environmentId &&
+      candidate.id !== thread?.id &&
+      candidate.archivedAt === null &&
+      candidate.deletedAt === null,
+  );
+  const selectedParent =
+    parentCandidates.find((candidate) => candidate.id === parentBotThreadId) ?? null;
+  const profile = {
+    avatar,
+    instructions: instructions.trim(),
+    memories: [],
+    paused: false,
+    ...(selectedParent ? { parentBotThreadId: selectedParent.id } : {}),
+  };
   const target = thread?.id ?? id;
   const finish = () => {
     onClose();
@@ -268,6 +431,39 @@ export function BotSetup({
               onAvatar={setAvatar}
               onInstructions={setInstructions}
             />
+            {parentCandidates.length > 0 ? (
+              <div className="grid gap-1.5 text-sm">
+                {gt("Parent bot")}
+                <Select
+                  value={selectedParent ? selectedParent.id : NONE_PARENT_BOT}
+                  onValueChange={(value) =>
+                    setParentBotThreadId(
+                      !value || value === NONE_PARENT_BOT ? null : (value as ThreadId),
+                    )
+                  }
+                >
+                  <SelectTrigger aria-label={gt("Parent bot")}>
+                    <SelectValue>
+                      {selectedParent ? selectedParent.title : gt("None (top-level)")}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value={NONE_PARENT_BOT} label={gt("None (top-level)")}>
+                      {gt("None (top-level)")}
+                    </SelectItem>
+                    {parentCandidates.map((candidate) => (
+                      <SelectItem
+                        key={scopedThreadKey(scopeThreadRef(candidate.environmentId, candidate.id))}
+                        value={candidate.id}
+                        label={candidate.title}
+                      >
+                        {candidate.title}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            ) : null}
             {!thread ? (
               <div className="grid gap-1.5 text-sm">
                 {gt("Project")}
