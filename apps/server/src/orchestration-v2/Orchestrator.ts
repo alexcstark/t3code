@@ -14001,7 +14001,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             DateTime.toEpochMillis(subagent.startedAt) >
               DateTime.toEpochMillis(command.subagent.stoppedAt))
         )
-          return;
+          return undefined;
         const now = yield* DateTime.now;
         const allocateEventId = () =>
           idAllocator.allocate.event({
@@ -14043,7 +14043,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             yield* Ref.update(events, (current) => [...current, ...childEnded]);
           }
         }
-        return;
+        return undefined;
       }
       const stoppedRunId = projection.attempts.find(
         (attempt) => attempt.id === stopped.providerTurn?.runAttemptId,
@@ -14054,7 +14054,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (["preparing", "starting", "running"].includes(stoppedRun.status) &&
           stoppedRun.activeAttemptId !== stopped.providerTurn?.runAttemptId)
       )
-        return;
+        return undefined;
       const now = yield* DateTime.now;
       if (stopped.providerTurn !== undefined && stoppedRun.status === "running") {
         const output = yield* projectionStore
@@ -14080,7 +14080,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (run.status === "preparing" || run.status === "starting" || run.status === "running"),
         )
       ) {
-        return;
+        return undefined;
       }
       yield* settleBackgroundWork({
         command,
@@ -14090,6 +14090,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         throughRunOrdinal: stoppedRun.ordinal,
         now,
       });
+      // Force stop sets a reason; clear any wedged in-turn RPCs so subsequent turns can run.
+      if (command.reason === undefined) return undefined;
+      return {
+        effectTypes: ["provider-turn.interrupt", ...EffectOutbox.TURN_CONTROL_EFFECT_TYPES],
+        reason: command.reason,
+      } satisfies {
+        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly reason: string;
+      };
     },
   );
 
@@ -14534,7 +14543,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* stopRemainingWork();
       yield* Ref.update(effects, (existing) => [...existing, ...otherProviderInterrupts]);
       return {
-        effectTypes: ["provider-turn.start", "provider-turn.restart"],
+        effectTypes: [
+          "provider-turn.start",
+          "provider-turn.restart",
+          ...EffectOutbox.TURN_CONTROL_EFFECT_TYPES,
+        ],
         reason: `Run ${run.id} was interrupted before its provider turn started.`,
       } satisfies {
         readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
@@ -16599,7 +16612,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchRuntimeRequestDeliveryFail(command, events);
         break;
       case "thread.background-work.settle":
-        yield* dispatchBackgroundWorkSettle(command, events, effects);
+        cancelUnsettledEffects = yield* dispatchBackgroundWorkSettle(command, events, effects);
         break;
       case "thread.interrupt.unresponsive":
         yield* dispatchInterruptUnresponsive(command, events);
@@ -16847,7 +16860,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
-    if (plan.events.length === 0 && plan.effects.length === 0 && cancelledTask === undefined) {
+    if (
+      plan.events.length === 0 &&
+      plan.effects.length === 0 &&
+      plan.cancelUnsettledEffects === undefined &&
+      cancelledTask === undefined
+    ) {
       // A settle that ended nothing still records its receipt: a replayed Stop
       // effect then finds it instead of settling work that appeared since.
       const { resultSequence, inserted } = yield* Effect.gen(function* () {

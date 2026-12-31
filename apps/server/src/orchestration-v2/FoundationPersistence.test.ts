@@ -21,6 +21,7 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -2936,6 +2937,103 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         reason: "Test cleanup.",
       });
     }),
+  );
+
+  it.effect(
+    "lets provider-turn.interrupt and delegated-tasks.stop bypass running turn-control effects without unblocking turn starts",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = ThreadId.make("thread:foundation-stop-bypass");
+        const commandId = CommandId.make("command:foundation-stop-bypass");
+        const providerSessionId = ProviderSessionId.make("session:foundation-stop-bypass");
+        const providerThreadId = ProviderThreadId.make("provider-thread:foundation-stop-bypass");
+        const providerTurnId = ProviderTurnId.make("provider-turn:foundation-stop-bypass");
+        const now = yield* DateTime.now;
+        const future = DateTime.add(now, { seconds: 10 });
+
+        yield* outbox.enqueue([
+          {
+            id: "effect:stop-bypass:steer",
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.steer",
+              providerSessionId,
+              providerThreadId,
+              providerTurnId,
+              messageId: MessageId.make("message:stop-bypass:steer"),
+            },
+          },
+          {
+            id: "effect:stop-bypass:interrupt",
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.interrupt",
+              providerSessionId,
+              providerThreadId,
+              providerTurnId,
+            },
+            availableAt: future,
+          },
+          {
+            id: "effect:stop-bypass:delegated-stop",
+            commandId,
+            threadId,
+            request: {
+              type: "delegated-tasks.stop",
+              reason: "Stopped by user",
+            },
+          },
+          {
+            id: "effect:stop-bypass:start",
+            commandId,
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:stop-bypass:2"),
+            },
+          },
+        ]);
+
+        const steer = yield* outbox.claimNext({ workerId: "worker-1" });
+        assert.isTrue(Option.isSome(steer));
+        assert.equal(Option.getOrUndefined(steer)?.id, "effect:stop-bypass:steer");
+
+        // While steer is running and interrupt is delayed, neither start nor delegated-tasks.stop (behind interrupt) is claimable yet.
+        const nextBefore = yield* outbox.nextClaimableAt();
+        assert.isTrue(Option.isSome(nextBefore));
+        if (Option.isSome(nextBefore)) {
+          assert.equal(DateTime.toEpochMillis(nextBefore.value), DateTime.toEpochMillis(future));
+        }
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "worker-2" })));
+
+        yield* TestClock.adjust("10 seconds");
+        const interrupt = yield* outbox.claimNext({ workerId: "worker-2" });
+        assert.equal(Option.getOrUndefined(interrupt)?.id, "effect:stop-bypass:interrupt");
+        // delegated-tasks.stop still waits while provider-turn.interrupt is running.
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "worker-3" })));
+
+        yield* outbox.succeed({
+          effectId: "effect:stop-bypass:interrupt",
+          workerId: "worker-2",
+        });
+        // Once interrupt settles, delegated-tasks.stop bypasses the still-running steer, while provider-turn.start stays blocked.
+        const delegatedStop = yield* outbox.claimNext({ workerId: "worker-3" });
+        assert.equal(Option.getOrUndefined(delegatedStop)?.id, "effect:stop-bypass:delegated-stop");
+        yield* outbox.succeed({
+          effectId: "effect:stop-bypass:delegated-stop",
+          workerId: "worker-3",
+        });
+        assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "worker-3" })));
+
+        yield* outbox.cancelUnsettled({
+          threadId,
+          effectTypes: ["provider-turn.steer", "provider-turn.start"],
+          reason: "Test cleanup.",
+        });
+      }),
   );
 
   it.effect("prunes settled effects past retention in batches and keeps the rest", () =>
