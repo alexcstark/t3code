@@ -1,6 +1,20 @@
-import { ProjectId, ScheduledTaskId, ThreadId, type ScheduledTask } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
+  type ModelSelection,
+  type ScheduledTask,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import { botForGit, needsSecret, scheduleForTask, tasksForRoutines } from "./botDefinition";
+import {
+  botForGit,
+  formatBotModel,
+  needsSecret,
+  resolveImportedBotModel,
+  scheduleForTask,
+  tasksForRoutines,
+} from "./botDefinition";
 
 const signature = { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" } as const;
 const task = (id: string, extra: Partial<ScheduledTask> = {}): ScheduledTask =>
@@ -89,5 +103,99 @@ describe("Bot routines in Git", () => {
       dedupe: {},
       filters: [],
     });
+  });
+
+  it("publishes canonicalized model selection and omits empty options", () => {
+    const withOptions = botForGit({
+      id: "poseidon",
+      name: "Poseidon",
+      profile,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("cursor"),
+        model: "grok-4.7",
+        options: [
+          { id: "reasoning_effort", value: "xhigh" },
+          { id: "fastMode", value: true },
+          { id: "contextWindow", value: "256k" },
+        ],
+      },
+      selectedMemories: new Set(),
+      tasks: [],
+      timezone: "UTC",
+    }).definition;
+    expect(withOptions.model).toEqual({
+      instanceId: "cursor",
+      model: "grok-4.7",
+      options: [
+        { id: "contextWindow", value: "256k" },
+        { id: "fastMode", value: true },
+        { id: "reasoning_effort", value: "xhigh" },
+      ],
+    });
+    expect(formatBotModel(withOptions.model!)).toBe(
+      "cursor · grok-4.7 · contextWindow: 256k, fastMode: true, reasoning_effort: xhigh",
+    );
+
+    const withoutOptions = botForGit({
+      id: "devops",
+      name: "DevOps",
+      profile,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex_devops"),
+        model: "gpt-6.3-astra",
+        options: [],
+      },
+      selectedMemories: new Set(),
+      tasks: [],
+      timezone: "UTC",
+    }).definition;
+    expect(withoutOptions.model).toEqual({
+      instanceId: "codex_devops",
+      model: "gpt-6.3-astra",
+    });
+    expect(formatBotModel(withoutOptions.model!)).toBe("codex_devops · gpt-6.3-astra");
+  });
+
+  it("resolves imported bot model against enabled providers on the target host", () => {
+    const remote: ModelSelection = {
+      instanceId: ProviderInstanceId.make("cursor"),
+      model: "grok-4.7",
+      options: [{ id: "fastMode", value: true }],
+    };
+    const current: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-6.3-astra",
+    };
+    const fallback: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-5-6",
+    };
+
+    expect(
+      resolveImportedBotModel({
+        definitionModel: remote,
+        currentModel: current,
+        fallbackModel: fallback,
+        availableInstanceIds: new Set(["codex", "cursor"]),
+      }),
+    ).toEqual({ selection: remote, missingProvider: null });
+
+    expect(
+      resolveImportedBotModel({
+        definitionModel: remote,
+        currentModel: current,
+        fallbackModel: fallback,
+        availableInstanceIds: new Set(["codex"]),
+      }),
+    ).toEqual({ selection: current, missingProvider: "cursor" });
+
+    expect(
+      resolveImportedBotModel({
+        definitionModel: undefined,
+        currentModel: undefined,
+        fallbackModel: fallback,
+        availableInstanceIds: new Set(["claudeAgent"]),
+      }),
+    ).toEqual({ selection: fallback, missingProvider: null });
   });
 });

@@ -98,12 +98,64 @@ routines:
     expect(parseBotMarkdown(renderBotMarkdown(definition), "reviewer.md")).toEqual(definition);
   });
 
+  it("round trips model selection with and without options", () => {
+    const withOptions = parseBotMarkdown(
+      file(`model:
+  provider: cursor
+  model: grok-4.7
+  options:
+    reasoning_effort: xhigh
+    fastMode: true
+    contextWindow: 256k`),
+      "reviewer.md",
+    );
+    expect(withOptions.model).toEqual({
+      instanceId: "cursor",
+      model: "grok-4.7",
+      options: [
+        { id: "contextWindow", value: "256k" },
+        { id: "fastMode", value: true },
+        { id: "reasoning_effort", value: "xhigh" },
+      ],
+    });
+    const rendered = renderBotMarkdown(withOptions);
+    expect(rendered).toContain(
+      "model:\n  provider: cursor\n  model: grok-4.7\n  options:\n    contextWindow: 256k\n    fastMode: true\n    reasoning_effort: xhigh\n",
+    );
+    expect(parseBotMarkdown(rendered, "reviewer.md")).toEqual(withOptions);
+
+    const withoutOptions = parseBotMarkdown(
+      file(`model:
+  provider: codex_devops
+  model: gpt-6.3-astra`),
+      "reviewer.md",
+    );
+    expect(withoutOptions.model).toEqual({
+      instanceId: "codex_devops",
+      model: "gpt-6.3-astra",
+    });
+    const renderedMinimal = renderBotMarkdown(withoutOptions);
+    expect(renderedMinimal).not.toContain("options:");
+    expect(parseBotMarkdown(renderedMinimal, "reviewer.md")).toEqual(withoutOptions);
+  });
+
   it("requires a matching file name", () => {
     expect(() => parseBotMarkdown(file(""), "other.md")).toThrow();
   });
 
   it.each([
     "runtimeMode: full-access",
+    "model: grok-4.7",
+    "model: {provider: cursor}",
+    "model: {model: grok-4.7}",
+    "model: {provider: '1bad', model: grok-4.7}",
+    "model: {provider: ' cursor ', model: grok-4.7}",
+    "model: {provider: cursor, model: '   '}",
+    "model: {provider: cursor, model: grok-4.7, apiKey: secret}",
+    "model: {provider: cursor, model: grok-4.7, options: {bad: 123}}",
+    "model: {provider: cursor, model: grok-4.7, options: {bad: ''}}",
+    "model: {provider: cursor, model: grok-4.7, options: {bad: null}}",
+    "model: {provider: cursor, model: grok-4.7, options: {' fastMode ': true}}",
     "name: Duplicate",
     "memories: [&one Test, *one]",
     "memories: [a, a]",

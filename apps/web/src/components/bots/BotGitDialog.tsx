@@ -11,15 +11,20 @@ import {
   type BotCatalog,
   type BotDefinition,
   type BotLink,
+  type ModelSelection,
   type ScopedThreadRef,
   type ThreadBotProfile,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { useGT, useMessages } from "gt-react";
 import { GitBranch, GitCommitHorizontal, Upload, Download } from "lucide-react";
 import { useState } from "react";
 import { newThreadId, randomUUID } from "~/lib/utils";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { providerInstanceEntriesFor } from "~/providerInstances";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { serverEnvironment } from "~/state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -44,7 +49,9 @@ import { useBotResult } from "./useBotResult";
 import {
   botFileId,
   botForGit,
+  formatBotModel,
   needsSecret,
+  resolveImportedBotModel,
   scheduleForTask,
   tasksForRoutines,
 } from "./botDefinition";
@@ -73,6 +80,11 @@ function DefinitionPreview({ definition }: { definition: BotDefinition }) {
         <BotAvatar index={definition.avatar} />
         <strong className="truncate">{definition.name}</strong>
       </div>
+      {definition.model ? (
+        <div className="font-mono text-xs wrap-anywhere text-muted-foreground">
+          {formatBotModel(definition.model)}
+        </div>
+      ) : null}
       {definition.instructionsFromGit ? (
         <div className="text-xs wrap-anywhere">
           <p>
@@ -155,10 +167,19 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
   const [id] = useState(newThreadId);
   const threadId = thread?.id ?? id;
   const model = useBotModel(project);
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const availableInstanceIds = new Set(
+    providerInstanceEntriesFor(providers, settings, project.id)
+      .filter((entry) => entry.enabled && entry.isAvailable)
+      .map((entry) => entry.instanceId),
+  );
   const list = useAtomCommand(serverEnvironment.listBotDefinitions);
   const publish = useAtomCommand(serverEnvironment.publishBotDefinition);
   const create = useOrchestrationCommand(threadEnvironment.create);
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const setModelSelection = useOrchestrationCommand(threadEnvironment.setModelSelection);
   const upsert = useAtomCommand(serverEnvironment.upsertScheduledTask);
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled);
   const allowed = useAtomValue(
@@ -181,11 +202,18 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           id: slug,
           name: thread.title,
           profile: bot,
+          modelSelection: thread.modelSelection,
           selectedMemories: chosen,
           tasks,
           timezone,
         })
       : null;
+  const importedModel = resolveImportedBotModel({
+    definitionModel: remote?.definition.model,
+    currentModel: thread?.modelSelection,
+    fallbackModel: model,
+    availableInstanceIds,
+  });
   const linked = shells.find((shell) => {
     const source = shell.bot?.source;
     return (
@@ -233,7 +261,11 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     close();
     openThread?.(scopeThreadRef(environmentId, threadId));
   };
-  const save = async (profile: ThreadBotProfile, title?: string) => {
+  const save = async (
+    profile: ThreadBotProfile,
+    title?: string,
+    initialModelSelection?: ModelSelection,
+  ) => {
     if (thread && bot)
       return succeeded(
         await update({
@@ -245,7 +277,8 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           },
         }),
       );
-    if (!model || !title) return false;
+    const createModel = initialModelSelection ?? model;
+    if (!createModel || !title) return false;
     return succeeded(
       await create({
         environmentId,
@@ -253,7 +286,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           threadId,
           projectId: project.id,
           title,
-          modelSelection: model,
+          modelSelection: createModel,
           bot: profile,
           branch: null,
           worktreePath: null,
@@ -277,12 +310,34 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
     )
       return;
     const { definition, blob } = remote;
-    const modelSelection = thread?.modelSelection ?? model;
+    const modelSelection = importedModel.selection;
     if (!modelSelection) return;
+    const applyImportedModel = Boolean(definition.model && !importedModel.missingProvider);
     const mappings: BotLink["routines"] = definition.routines.map((r) => ({
       id: r.id,
       taskId: liveTasks.get(r.id)?.id ?? ScheduledTaskId.make("scheduled-task:" + randomUUID()),
     }));
+    // Switch the live thread's model before updating bot.link.blob so a busy-thread or provider
+    // failure aborts cleanly without marking the bot up to date in Git.
+    if (
+      thread &&
+      bot &&
+      applyImportedModel &&
+      !modelSelectionsEqual(thread.modelSelection, modelSelection)
+    ) {
+      const switched = succeeded(
+        await setModelSelection({
+          environmentId,
+          input: { threadId, modelSelection },
+        }),
+      );
+      if (!switched) return;
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(scopeThreadRef(environmentId, threadId), modelSelection, {
+          replaceOptions: true,
+        });
+    }
     const saved = await save(
       {
         avatar: definition.avatar,
@@ -301,6 +356,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
         },
       },
       definition.name,
+      modelSelection,
     );
     if (!saved) return;
     for (const previous of link?.routines ?? []) {
@@ -333,7 +389,9 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
             enabled: previous?.enabled ?? true,
             title: routine.name,
             prompt: routine.prompt,
-            modelSelection: previous?.modelSelection ?? modelSelection,
+            modelSelection: applyImportedModel
+              ? modelSelection
+              : (previous?.modelSelection ?? modelSelection),
             runtimeMode: previous?.runtimeMode ?? "approval-required",
             interactionMode: previous?.interactionMode ?? "default",
             workspaceStrategy: previous?.workspaceStrategy ?? { type: "root" },
@@ -572,6 +630,14 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
                             />
                           </label>
                         ))}
+                      {importedModel.missingProvider ? (
+                        <p className="text-xs text-muted-foreground">
+                          {gt(
+                            "Provider {provider} is unavailable on this server. Import will keep the local or default model.",
+                            { provider: importedModel.missingProvider },
+                          )}
+                        </p>
+                      ) : null}
                       {wrongZone ? (
                         <p>
                           {gt("Routine time zone differs from this server ({zone}).", {
@@ -595,7 +661,9 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
               </>
             ) : null}
           </div>
-          {!thread && !model ? <p>{gt("Connect a provider to create a bot.")}</p> : null}
+          {!thread && !importedModel.selection ? (
+            <p>{gt("Connect a provider to create a bot.")}</p>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
           {link ? (
@@ -625,7 +693,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
                 overflow ||
                 missingSecret ||
                 !scheduleAllowed ||
-                (!thread && !model)
+                (!thread && !importedModel.selection)
               }
               onClick={() => void run(download)}
             >

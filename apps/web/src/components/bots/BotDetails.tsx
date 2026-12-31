@@ -1,4 +1,8 @@
 import { useProjects } from "~/state/entities";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { providerInstanceEntriesFor } from "~/providerInstances";
 import { useBotResult } from "./useBotResult";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
@@ -10,9 +14,17 @@ import {
   BOT_MEMORY_LIMIT,
   BOT_MEMORY_MAX_LENGTH,
   type EnvironmentId,
+  type ModelSelection,
+  type ProviderInstanceId,
+  type ProviderOptionSelections,
   type ScheduledTask,
   type ThreadBotProfile,
 } from "@t3tools/contracts";
+import {
+  createModelSelection,
+  modelSelectionsEqual,
+  pickModelSelection,
+} from "@t3tools/shared/model";
 import { useGT, useMessages, useLocale } from "gt-react";
 import {
   Maximize2,
@@ -23,6 +35,7 @@ import {
   CircleDashed,
   CircleAlert,
   Clock3,
+  Cpu,
   GitFork,
   GitBranch,
   Pause,
@@ -33,8 +46,10 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useThreadAutomations } from "../chat/ThreadAutomationsPanel";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { useEnvironment } from "~/state/environments";
-import { serverEnvironment } from "~/state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -313,6 +328,31 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const succeeded = useBotResult();
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
+  const setModelSelection = useOrchestrationCommand(threadEnvironment.setModelSelection);
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const instanceEntries = providerInstanceEntriesFor(
+    providers,
+    settings,
+    thread.projectId,
+    thread.modelSelection.instanceId,
+  );
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(
+    settings,
+    providers,
+    thread.modelSelection.instanceId,
+    thread.modelSelection.model,
+  );
+  const activeProvider = providers.find(
+    (provider) => provider.instanceId === thread.modelSelection.instanceId,
+  );
+  const activeEntry = instanceEntries.find(
+    (entry) => entry.instanceId === thread.modelSelection.instanceId,
+  );
+  const activeProviderReady = Boolean(
+    activeProvider && activeEntry?.enabled && activeEntry?.isAvailable,
+  );
   const [editor, setEditor] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
@@ -322,6 +362,34 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
   );
   const [workspace, setWorkspace] = useState(false);
   const edit = (field: Edit["field"]) => setEditor({ field, bot, title: thread.title });
+  const saveModel = async (nextModelSelection: ModelSelection) => {
+    if (!canOperate || busy || modelSelectionsEqual(thread.modelSelection, nextModelSelection)) {
+      return;
+    }
+    setBusy(true);
+    const result = await setModelSelection({
+      environmentId,
+      input: { threadId: thread.id, modelSelection: nextModelSelection },
+    });
+    setBusy(false);
+    if (succeeded(result)) {
+      useComposerDraftStore
+        .getState()
+        .setModelSelection(scopeThreadRef(environmentId, thread.id), nextModelSelection, {
+          replaceOptions: true,
+        });
+    }
+  };
+  const changeModel = (instanceId: ProviderInstanceId, model: string) =>
+    void saveModel(pickModelSelection(thread.modelSelection, instanceId, model));
+  const changeModelOptions = (nextOptions: ProviderOptionSelections | undefined) =>
+    void saveModel(
+      createModelSelection(
+        thread.modelSelection.instanceId,
+        thread.modelSelection.model,
+        nextOptions,
+      ),
+    );
   const save = async (profile: ThreadBotProfile | null, title?: string) => {
     if (!canOperate || busy) return;
     setBusy(true);
@@ -435,6 +503,40 @@ export function BotDetails({ thread, environmentId, bot, subagents }: BotProps) 
         >
           {bot.instructions || gt("No instructions yet.")}
         </p>
+      </section>
+      <section className="space-y-2.5 px-4 py-3.5">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <Cpu size={15} className="text-muted-foreground" />
+          <span>{gt("Model")}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ProviderModelPicker
+            environmentId={environmentId}
+            currentThreadId={thread.id}
+            disabled={!canOperate || busy}
+            activeInstanceId={thread.modelSelection.instanceId}
+            model={thread.modelSelection.model}
+            lockedProvider={null}
+            instanceEntries={instanceEntries}
+            modelOptionsByInstance={modelOptionsByInstance}
+            isComposerOwned={false}
+            size="sm"
+            onInstanceModelChange={changeModel}
+          />
+          {activeProvider && activeProviderReady ? (
+            <TraitsPicker
+              provider={activeProvider.driver}
+              instanceId={thread.modelSelection.instanceId}
+              models={activeProvider.models}
+              model={thread.modelSelection.model}
+              modelOptions={thread.modelSelection.options}
+              allowPromptInjectedEffort={false}
+              disabled={!canOperate || busy}
+              size="sm"
+              onModelOptionsChange={changeModelOptions}
+            />
+          ) : null}
+        </div>
       </section>
       <section className="space-y-2.5 px-4 py-3.5">
         <div className="flex items-center gap-2 text-sm font-medium">

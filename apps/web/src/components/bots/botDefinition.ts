@@ -1,6 +1,7 @@
 import {
   type BotDefinition,
   type BotLink,
+  type ModelSelection,
   type ScheduledTask,
   type ScheduledTaskUpsertSchedule,
   type ThreadBotProfile,
@@ -80,10 +81,51 @@ export function scheduleForTask(
   };
 }
 
+const compareCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+function canonicalBotModel(model: ModelSelection): ModelSelection {
+  const options = (model.options ?? [])
+    .toSorted((a, b) => compareCodePoint(a.id, b.id))
+    .map((option) => ({ id: option.id, value: option.value }));
+  return {
+    instanceId: model.instanceId,
+    model: model.model,
+    ...(options.length ? { options } : {}),
+  };
+}
+
+export function formatBotModel(model: ModelSelection): string {
+  const normalized = canonicalBotModel(model);
+  const options = (normalized.options ?? []).map((option) => `${option.id}: ${option.value}`);
+  return [
+    normalized.instanceId,
+    normalized.model,
+    ...(options.length ? [options.join(", ")] : []),
+  ].join(" · ");
+}
+
+export function resolveImportedBotModel(input: {
+  definitionModel: ModelSelection | undefined;
+  currentModel: ModelSelection | undefined;
+  fallbackModel: ModelSelection | null;
+  availableInstanceIds: ReadonlySet<string>;
+}): { selection: ModelSelection | null; missingProvider: string | null } {
+  const { definitionModel, currentModel, fallbackModel, availableInstanceIds } = input;
+  if (!definitionModel) return { selection: currentModel ?? fallbackModel, missingProvider: null };
+  if (availableInstanceIds.has(definitionModel.instanceId)) {
+    return { selection: definitionModel, missingProvider: null };
+  }
+  return {
+    selection: currentModel ?? fallbackModel,
+    missingProvider: definitionModel.instanceId,
+  };
+}
+
 export function botForGit(input: {
   id: string;
   name: string;
   profile: ThreadBotProfile;
+  modelSelection?: ModelSelection;
   selectedMemories: ReadonlySet<string>;
   tasks: ReadonlyArray<ScheduledTask>;
   timezone: string;
@@ -115,6 +157,7 @@ export function botForGit(input: {
     id: input.id,
     name: input.name,
     avatar: profile.avatar,
+    ...(input.modelSelection ? { model: canonicalBotModel(input.modelSelection) } : {}),
     instructions: profile.instructions,
     instructionsFromGit: profile.link?.instructionsFromGit,
     memories: profile.memories.filter((memory) => input.selectedMemories.has(memory)),

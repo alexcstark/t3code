@@ -12969,5 +12969,6 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "724a9c0b31c91d02": "Leverantören {provider} är inte tillgänglig på den här servern. Importen behåller den lokala eller förvalda modellen."
 }
