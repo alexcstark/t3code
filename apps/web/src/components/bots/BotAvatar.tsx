@@ -291,6 +291,182 @@ const avatars = [
     <path fill={pixel.snow} d="M4 15h5v1H4Z" />
     <path fill={pixel.mist} d="M5 17h6v1H5Z" />
   </g>,
+  <g key="sentinel">
+    <path fill={pixel.ink} d="M5 5h10v1H5ZM4 6h2v3H4ZM14 6h2v3H14ZM5 9h10v1H5Z" />
+    <path
+      fill={pixel.mint}
+      d="M7 1h6v1H7ZM4 2h3v1H4ZM13 2h3v1H13ZM3 3h1v10H3ZM5 4h10v1H5ZM6 6h1v1H6ZM13 6h1v1H13ZM6 8h1v1H6ZM13 8h1v1H13ZM9 10h2v1H9ZM4 11h1v3H4ZM9 12h2v3H9ZM5 13h1v2H5ZM6 14h1v2H6ZM7 15h1v2H7ZM8 16h1v1H8Z"
+    />
+    <path
+      fill={pixel.foam}
+      d="M2 2h2v1H2ZM7 2h6v1H7ZM2 3h1v8H2ZM7 6h2v1H7ZM11 6h2v1H11ZM6 7h2v1H6ZM12 7h2v1H12ZM7 8h2v1H7ZM11 8h2v1H11ZM9 11h2v1H9Z"
+    />
+    <path
+      fill={pixel.jade}
+      d="M16 2h2v1H16ZM4 3h13v1H4ZM4 4h1v2H4ZM15 4h2v2H15ZM16 6h1v5H16ZM4 9h1v2H4ZM15 9h1v2H15ZM5 10h4v3H5ZM11 10h4v3H11ZM6 13h3v1H6ZM11 13h3v1H11ZM7 14h2v1H7ZM11 14h2v1H11ZM8 15h4v1H8ZM9 16h2v1H9ZM8 17h2v1H8Z"
+    />
+    <path
+      fill={pixel.pine}
+      d="M17 3h1v8H17ZM15 11h2v2H15ZM14 13h2v1H14ZM13 14h2v1H13ZM12 15h2v1H12ZM11 16h2v1H11ZM10 17h2v1H10ZM9 18h2v1H9Z"
+    />
+    <path fill={pixel.snow} d="M9 6h2v3H9ZM8 7h1v1H8ZM11 7h1v1H11Z" />
+  </g>,
+  <g key="owl">
+    <path fill={pixel.ink} d="M5 6h2v2H5ZM13 6h2v2H13Z" />
+    <path
+      fill={pixel.lilac}
+      d="M3 1h2v1H3ZM15 1h2v2H15ZM2 2h1v10H2ZM3 3h1v1H3ZM7 3h6v1H7ZM8 12h1v1H8ZM11 12h1v1H11ZM8 14h1v1H8ZM11 14h1v1H11Z"
+    />
+    <path
+      fill={pixel.lavender}
+      d="M3 2h2v1H3ZM7 11h6v1H7ZM6 12h2v1H6ZM9 12h2v4H9ZM12 12h2v1H12ZM6 13h1v2H6ZM8 13h1v1H8ZM11 13h1v1H11ZM13 13h1v2H13ZM7 14h1v1H7ZM12 14h1v1H12ZM8 15h1v1H8ZM11 15h1v1H11Z"
+    />
+    <path
+      fill={pixel.violet}
+      d="M5 2h1v2H5ZM14 2h1v2H14ZM4 3h1v2H4ZM6 3h1v1H6ZM13 3h1v1H13ZM15 3h1v2H15ZM3 4h1v2H3ZM9 4h2v3H9ZM16 4h1v2H16ZM3 9h1v5H3ZM16 9h1v1H16ZM4 10h3v1H4ZM8 10h1v1H8ZM12 10h4v1H12ZM4 11h1v4H4ZM6 11h1v1H6ZM13 11h1v1H13ZM15 11h1v4H15ZM7 13h1v1H7ZM12 13h1v1H12ZM5 15h1v1H5ZM14 15h1v1H14ZM7 16h6v1H7Z"
+    />
+    <path
+      fill={pixel.plum}
+      d="M17 2h1v11H17ZM16 3h1v1H16ZM7 10h1v1H7ZM16 10h1v5H16ZM5 11h1v4H5ZM14 11h1v4H14ZM2 12h1v1H2ZM3 14h1v1H3ZM4 15h1v1H4ZM6 15h2v1H6ZM12 15h2v1H12ZM15 15h1v1H15ZM5 16h2v1H5ZM13 16h2v1H13Z"
+    />
+    <path
+      fill={pixel.lemon}
+      d="M5 4h2v1H5ZM13 4h2v1H13ZM4 5h1v1H4ZM7 5h1v1H7ZM12 5h1v1H12ZM4 8h4v1H4ZM12 8h4v1H12Z"
+    />
+    <path
+      fill={pixel.gold}
+      d="M7 4h2v1H7ZM11 4h2v1H11ZM8 5h1v4H8ZM11 5h1v4H11ZM15 5h1v1H15ZM3 6h1v3H3ZM16 6h1v3H16ZM9 7h2v1H9ZM4 9h4v1H4ZM12 9h4v1H12ZM6 17h2v1H6ZM12 17h2v1H12Z"
+    />
+    <path
+      fill={pixel.snow}
+      d="M5 5h2v1H5ZM13 5h2v1H13ZM4 6h1v2H4ZM7 6h1v2H7ZM12 6h1v2H12ZM15 6h1v2H15Z"
+    />
+    <path fill={pixel.orange} d="M9 8h2v1H9ZM8 9h1v1H8ZM11 9h1v1H11Z" />
+    <path
+      fill={pixel.amber}
+      d="M9 9h2v2H9ZM11 10h1v1H11ZM5 17h1v2H5ZM14 17h1v2H14ZM7 18h1v1H7ZM12 18h1v1H12Z"
+    />
+  </g>,
+  <g key="briefcase">
+    <path fill={pixel.ink} d="M9 11h2v1H9Z" />
+    <path
+      fill={pixel.gold}
+      d="M7 2h1v1H7ZM12 2h1v1H12ZM6 4h1v2H6ZM13 4h1v2H13ZM7 5h1v1H7ZM12 5h1v1H12ZM9 9h3v1H9ZM10 10h1v1H10ZM8 11h1v1H8ZM11 11h1v1H11ZM9 12h2v1H9ZM1 15h1v1H1ZM17 15h1v1H17ZM2 16h1v1H2Z"
+    />
+    <path
+      fill={pixel.apricot}
+      d="M8 2h4v1H8ZM3 5h3v1H3ZM8 5h4v1H8ZM14 5h3v1H14ZM2 6h1v1H2ZM1 7h1v3H1ZM11 10h1v1H11Z"
+    />
+    <path
+      fill={pixel.rust}
+      d="M6 3h1v1H6ZM13 3h1v1H13ZM1 10h7v1H1ZM12 10h7v1H12ZM17 11h2v4H17ZM18 15h1v2H18ZM17 16h1v2H17ZM2 17h15v1H2Z"
+    />
+    <path
+      fill={pixel.amber}
+      d="M7 3h1v1H7ZM12 3h1v2H12ZM2 5h1v1H2ZM17 5h1v1H17ZM1 6h1v1H1ZM18 6h1v4H18ZM17 7h1v3H17ZM1 11h1v4H1ZM3 11h5v6H3ZM12 11h5v6H12ZM8 12h1v5H8ZM11 12h1v5H11ZM9 13h2v4H9ZM1 16h1v1H1Z"
+    />
+    <path fill={pixel.lemon} d="M7 4h1v1H7ZM8 9h1v1H8ZM9 10h1v1H9ZM2 15h1v1H2Z" />
+    <path fill={pixel.orange} d="M3 6h15v1H3ZM2 7h15v2H2ZM2 9h6v1H2ZM12 9h5v1H12ZM2 11h1v4H2Z" />
+    <path fill={pixel.snow} d="M8 10h1v1H8Z" />
+  </g>,
+  <g key="anvil">
+    <path
+      fill={pixel.orange}
+      d="M6 1h1v1H6ZM13 1h1v1H13ZM5 2h1v1H5ZM7 2h1v1H7ZM12 2h1v2H12ZM6 3h1v1H6ZM16 3h1v1H16ZM8 4h1v1H8ZM10 4h1v1H10ZM4 5h1v1H4ZM7 5h1v1H7ZM11 5h1v1H11ZM14 5h1v1H14ZM6 6h1v2H6ZM12 6h1v2H12ZM8 9h1v1H8ZM10 9h1v1H10Z"
+    />
+    <path
+      fill={pixel.gold}
+      d="M6 2h1v1H6ZM13 2h1v1H13ZM16 2h1v1H16ZM9 3h1v1H9ZM15 3h1v1H15ZM17 3h1v1H17ZM3 4h1v1H3ZM16 4h1v1H16ZM8 5h1v1H8ZM10 5h1v1H10ZM7 6h1v3H7ZM11 6h1v3H11Z"
+    />
+    <path fill={pixel.lemon} d="M9 4h1v2H9ZM8 6h1v1H8ZM10 6h1v1H10ZM9 8h1v1H9Z" />
+    <path fill={pixel.snow} d="M9 6h1v2H9ZM8 7h1v2H8ZM10 7h1v2H10ZM4 8h3v1H4ZM12 8h5v1H12Z" />
+    <path
+      fill={pixel.mist}
+      d="M4 7h2v1H4ZM13 7h4v1H13ZM1 8h3v1H1ZM1 9h1v1H1ZM7 14h1v1H7ZM5 15h1v1H5Z"
+    />
+    <path
+      fill={pixel.silver}
+      d="M17 8h1v2H17ZM2 9h6v1H2ZM11 9h6v2H11ZM3 10h8v1H3ZM7 11h8v1H7ZM8 12h6v4H8ZM6 15h2v2H6ZM14 15h2v2H14ZM5 16h1v1H5Z"
+    />
+    <path fill={pixel.apricot} d="M9 9h1v1H9Z" />
+    <path
+      fill={pixel.steel}
+      d="M18 9h1v3H18ZM2 10h1v1H2ZM17 10h1v2H17ZM4 11h3v1H4ZM15 11h2v1H15ZM6 12h2v1H6ZM14 12h2v1H14ZM7 13h1v1H7ZM14 13h1v2H14ZM6 14h1v1H6ZM15 14h1v1H15ZM16 15h1v3H16ZM3 16h2v1H3ZM8 16h6v1H8ZM17 16h1v1H17ZM2 17h1v2H2ZM4 17h3v1H4ZM14 17h2v1H14Z"
+    />
+    <path
+      fill={pixel.slate}
+      d="M6 13h1v1H6ZM15 13h1v1H15ZM5 14h1v1H5ZM16 14h1v1H16ZM4 15h1v1H4ZM17 15h1v1H17ZM18 16h1v3H18ZM3 17h1v2H3ZM7 17h1v1H7ZM13 17h1v1H13ZM17 17h1v2H17ZM4 18h3v1H4ZM14 18h3v1H14Z"
+    />
+  </g>,
+  <g key="prism">
+    <path
+      fill={pixel.sky}
+      d="M9 1h2v1H9ZM8 2h1v1H8ZM11 2h1v1H11ZM7 3h1v1H7ZM12 3h1v1H12ZM6 4h1v1H6ZM13 4h1v1H13ZM5 5h1v1H5ZM4 6h1v1H4ZM3 7h1v4H3ZM4 9h1v2H4ZM5 11h1v2H5ZM6 12h1v2H6ZM7 13h1v2H7ZM8 14h1v2H8ZM9 15h1v1H9Z"
+    />
+    <path
+      fill={pixel.ice}
+      d="M9 2h1v4H9ZM8 3h1v1H8ZM7 4h1v1H7ZM6 5h1v1H6ZM5 6h1v1H5ZM8 6h1v1H8ZM4 7h1v2H4ZM7 7h1v1H7ZM6 8h1v4H6ZM5 9h1v2H5Z"
+    />
+    <path
+      fill={pixel.water}
+      d="M10 2h1v1H10ZM17 2h1v1H17ZM11 3h1v2H11ZM16 3h1v1H16ZM18 3h1v1H18ZM12 4h1v3H12ZM17 4h1v1H17ZM13 5h1v7H13ZM14 7h1v2H14ZM12 11h1v3H12ZM11 13h1v2H11ZM2 15h1v1H2ZM10 15h1v1H10Z"
+    />
+    <path
+      fill={pixel.aqua}
+      d="M10 3h1v12H10ZM17 3h1v1H17ZM11 5h1v8H11ZM9 6h1v2H9ZM8 7h1v1H8ZM12 7h1v4H12ZM7 8h1v5H7ZM8 10h2v4H8ZM9 14h1v1H9Z"
+    />
+    <path fill={pixel.snow} d="M8 4h1v2H8ZM7 5h1v2H7ZM6 6h1v2H6ZM5 7h1v2H5ZM8 8h2v2H8Z" />
+    <path fill={pixel.lavender} d="M14 5h1v2H14ZM15 7h1v2H15ZM14 9h1v1H14ZM14 11h1v1H14Z" />
+    <path
+      fill={pixel.lilac}
+      d="M15 6h1v1H15ZM16 7h1v1H16ZM15 9h1v1H15ZM14 10h1v1H14ZM13 12h1v2H13Z"
+    />
+    <path
+      fill={pixel.violet}
+      d="M16 8h1v3H16ZM15 10h1v3H15ZM14 12h1v2H14ZM12 14h2v1H12ZM11 15h1v2H11ZM10 16h1v1H10Z"
+    />
+    <path fill={pixel.blue} d="M3 11h2v2H3ZM4 13h2v1H4ZM5 14h2v1H5ZM6 15h2v1H6ZM9 16h1v1H9Z" />
+    <path
+      fill={pixel.plum}
+      d="M16 11h1v2H16ZM15 13h1v1H15ZM14 14h1v1H14ZM12 15h2v1H12ZM12 16h1v1H12ZM10 17h2v1H10ZM10 18h1v1H10Z"
+    />
+    <path fill={pixel.navy} d="M7 16h2v1H7ZM8 17h2v1H8ZM9 18h1v1H9Z" />
+  </g>,
+  <g key="compass">
+    <path
+      fill={pixel.ink}
+      d="M7 6h6v1H7ZM6 7h6v1H6ZM5 8h6v1H5ZM5 9h5v1H5ZM5 10h4v1H5ZM5 11h2v1H5ZM11 11h4v3H11ZM5 12h1v1H5ZM10 12h1v3H10ZM9 13h1v2H9ZM8 14h1v2H8ZM11 14h3v1H11ZM11 15h1v1H11Z"
+    />
+    <path
+      fill={pixel.gold}
+      d="M8 1h1v2H8ZM10 1h2v1H10ZM6 3h2v1H6ZM12 3h2v2H12ZM4 4h2v1H4ZM7 4h1v1H7ZM14 4h1v1H14ZM3 5h2v1H3ZM15 5h1v1H15ZM2 6h1v2H2ZM16 6h1v2H16ZM1 8h1v5H1ZM17 8h1v4H17ZM10 10h1v2H10ZM2 13h1v2H2ZM7 16h6v1H7Z"
+    />
+    <path
+      fill={pixel.lemon}
+      d="M9 1h1v1H9ZM8 3h4v1H8ZM6 4h1v1H6ZM5 5h1v1H5ZM9 5h2v1H9ZM3 6h1v2H3ZM2 8h1v4H2ZM9 10h1v2H9Z"
+    />
+    <path
+      fill={pixel.amber}
+      d="M11 2h1v1H11ZM8 4h4v1H8ZM15 4h1v1H15ZM6 5h1v1H6ZM13 5h2v1H13ZM16 5h1v1H16ZM4 6h1v1H4ZM15 6h1v1H15ZM17 6h1v2H17ZM3 8h1v1H3ZM16 8h1v2H16ZM18 8h1v4H18ZM2 12h1v1H2ZM17 12h1v1H17ZM3 13h1v3H3ZM16 13h1v2H16ZM4 15h1v2H4ZM15 15h1v1H15ZM5 16h2v1H5ZM13 16h2v1H13ZM6 17h3v1H6Z"
+    />
+    <path
+      fill={pixel.slate}
+      d="M7 5h2v1H7ZM11 5h2v1H11ZM5 6h2v1H5ZM13 6h2v1H13ZM4 7h2v1H4ZM14 7h2v1H14ZM4 8h1v2H4ZM15 8h1v2H15ZM3 9h1v4H3ZM14 9h1v2H14ZM13 10h1v1H13ZM16 10h1v3H16ZM4 11h1v4H4ZM15 11h1v4H15ZM5 14h1v2H5ZM14 14h1v2H14ZM6 15h2v1H6ZM12 15h2v1H12Z"
+    />
+    <path fill={pixel.pink} d="M12 7h1v1H12ZM11 8h1v1H11ZM10 9h1v1H10Z" />
+    <path fill={pixel.rose} d="M13 7h1v2H13ZM12 8h1v2H12ZM11 9h1v1H11Z" />
+    <path fill={pixel.berry} d="M14 8h1v1H14ZM13 9h1v1H13ZM11 10h2v1H11Z" />
+    <path
+      fill={pixel.silver}
+      d="M4 10h1v1H4ZM15 10h1v1H15ZM9 12h1v1H9ZM7 13h2v1H7ZM6 14h2v1H6ZM9 15h2v1H9Z"
+    />
+    <path fill={pixel.snow} d="M7 11h2v1H7ZM6 12h2v1H6ZM5 13h2v1H5Z" />
+    <path fill={pixel.mist} d="M8 12h1v1H8Z" />
+    <path
+      fill={pixel.rust}
+      d="M18 12h1v1H18ZM17 13h1v2H17ZM16 15h1v1H16ZM15 16h1v1H15ZM9 17h5v1H9Z"
+    />
+  </g>,
 ];
 
 export function BotAvatar({ index, size = 24 }: { index: number; size?: number }) {

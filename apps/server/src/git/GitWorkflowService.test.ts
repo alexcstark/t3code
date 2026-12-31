@@ -76,7 +76,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
 version: 1
 id: pr-reviewer
 name: PR Reviewer
-avatar: 10
+avatar: 16
 memories:
   - Check failing tests first.
 routines:
@@ -114,7 +114,7 @@ Never merge without approval.
         assert.isFalse(branchExists);
         assert.equal(entries.length, 1);
         const entry = entries[0]!;
-        assert.equal(entry.definition.avatar, 10);
+        assert.equal(entry.definition.avatar, 16);
         assert.equal(entry.definition.routines[0]?.name, "Morning review");
         assert.include(entry.definition.instructions, "Never merge");
         assert.deepEqual(entry.definition.memories, ["Check failing tests first."]);
