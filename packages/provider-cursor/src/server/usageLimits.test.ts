@@ -158,6 +158,80 @@ it.layer(NodeServices.layer)("Cursor usage limits", (it) => {
     }),
   );
 
+  it.effect("falls back to the signed-in API key when the dashboard token is expired", () =>
+    Effect.gen(function* () {
+      const expired = `eyJhbGciOiJub25lIn0.${Buffer.from(JSON.stringify({ exp: -1 })).toString("base64url")}.sig`;
+      const requests: Array<readonly [string, string | undefined]> = [];
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "" },
+        { CURSOR_AUTH_TOKEN: expired, CURSOR_API_KEY: "api-key" },
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            requests.push([request.url, request.headers.authorization]);
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  request.url.endsWith("/auth/exchange_user_api_key")
+                    ? { accessToken: "api-key-access-token" }
+                    : { planUsage: { totalPercentUsed: 41 } },
+                ),
+              ),
+            );
+          }),
+        ),
+      );
+      expect(requests).toEqual([
+        ["https://api2.cursor.sh/auth/exchange_user_api_key", "Bearer api-key"],
+        [
+          "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+          "Bearer api-key-access-token",
+        ],
+      ]);
+      expect(limits.windows[0]?.usedPercent).toBe(41);
+    }),
+  );
+
+  it.effect("falls back to the signed-in API key when the dashboard token is rejected", () =>
+    Effect.gen(function* () {
+      const requests: Array<readonly [string, string | undefined]> = [];
+      const limits = yield* readCursorUsageLimits(
+        { apiEndpoint: "" },
+        { CURSOR_AUTH_TOKEN: "stale-token", CURSOR_API_KEY: "api-key" },
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            requests.push([request.url, request.headers.authorization]);
+            if (request.headers.authorization === "Bearer stale-token") {
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(request, new Response("nope", { status: 401 })),
+              );
+            }
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  request.url.endsWith("/auth/exchange_user_api_key")
+                    ? { accessToken: "api-key-access-token" }
+                    : { planUsage: { totalPercentUsed: 19 } },
+                ),
+              ),
+            );
+          }),
+        ),
+      );
+      expect(requests.map(([url]) => url)).toEqual([
+        "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+        "https://api2.cursor.sh/auth/exchange_user_api_key",
+        "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage",
+      ]);
+      expect(limits.windows[0]?.usedPercent).toBe(19);
+    }),
+  );
+
   it.effect("exchanges an API key to read its account limits", () =>
     Effect.gen(function* () {
       const requests: Array<readonly [string, string | undefined]> = [];

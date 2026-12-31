@@ -16,6 +16,20 @@ import {
 } from "@t3tools/provider-core/server/usageLimits";
 import { DEFAULT_CURSOR_API_ENDPOINT, exchangeCursorApiKey } from "./apiKey.ts";
 
+/** Expired JWTs cannot read usage; leave opaque tokens for the API to accept or reject. */
+function cursorAuthTokenExpired(token: string, nowMs: number): boolean {
+  const payload = token.split(".")[1];
+  if (!payload) return false;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      exp?: unknown;
+    };
+    return typeof decoded.exp === "number" && decoded.exp * 1000 <= nowMs;
+  } catch {
+    return false;
+  }
+}
+
 const CursorUsageResponse = Schema.Struct({
   billingCycleStart: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
   billingCycleEnd: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
@@ -74,9 +88,35 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
       environment.CURSOR_API_ENDPOINT?.trim() ||
       DEFAULT_CURSOR_API_ENDPOINT
     ).replace(/\/$/, "");
-    let token = environment.CURSOR_AUTH_TOKEN?.trim();
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const configuredAuthToken = environment.CURSOR_AUTH_TOKEN?.trim();
+    const authToken =
+      configuredAuthToken && !cursorAuthTokenExpired(configuredAuthToken, nowMs)
+        ? configuredAuthToken
+        : undefined;
     const usageAuthFile = environment.CURSOR_USAGE_AUTH_FILE?.trim();
-    if (!token && usageAuthFile) {
+    const apiKey = environment.CURSOR_API_KEY?.trim();
+    const readUsage = Effect.fn("readCursorUsageLimits.readUsage")(function* (token: string) {
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.execute(
+        HttpClientRequest.post(
+          `${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
+        ).pipe(
+          HttpClientRequest.bearerToken(token),
+          HttpClientRequest.setHeaders({
+            "connect-protocol-version": "1",
+            "x-cursor-client-type": "cli",
+          }),
+          HttpClientRequest.bodyJsonUnsafe({}),
+        ),
+      );
+      const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
+        yield* HttpClientResponse.filterStatusOk(response),
+      );
+      return cursorUsageResponseToLimits(body, checkedAt);
+    });
+    const readFileToken = Effect.gen(function* () {
+      if (!usageAuthFile) return undefined;
       const fs = yield* FileSystem.FileSystem;
       const credentials = yield* fs
         .readFileString(usageAuthFile)
@@ -87,36 +127,54 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
             ),
           ),
         );
-      token = credentials.accessToken?.trim();
-      if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+      return credentials.accessToken?.trim() || undefined;
+    });
+
+    let attempted = false;
+    // A leftover dashboard token must not hide the signed-in account's limits.
+    if (authToken) {
+      attempted = true;
+      const primary = yield* readUsage(authToken).pipe(Effect.option);
+      if (Option.isSome(primary)) return primary.value;
     }
-    const apiKey = environment.CURSOR_API_KEY?.trim();
-    if (!token && apiKey) {
-      if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
-        return makeUnavailableUsageLimits({
-          checkedAt,
-          reason: "unsupported",
-          message: "Cursor usage for an API key requires the default Cursor endpoint.",
-        });
+
+    if (usageAuthFile) {
+      // A configured file is the account login when no live dashboard token is available.
+      if (!attempted) {
+        const fileToken = yield* readFileToken;
+        if (!fileToken) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+        return yield* readUsage(fileToken);
       }
-      token = yield* exchangeCursorApiKey(apiKey);
+      const fileToken = yield* readFileToken.pipe(Effect.option);
+      if (Option.isSome(fileToken) && fileToken.value) {
+        const fallback = yield* readUsage(fileToken.value).pipe(Effect.option);
+        if (Option.isSome(fallback)) return fallback.value;
+      }
     }
-    if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.post(`${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`).pipe(
-        HttpClientRequest.bearerToken(token),
-        HttpClientRequest.setHeaders({
-          "connect-protocol-version": "1",
-          "x-cursor-client-type": "cli",
-        }),
-        HttpClientRequest.bodyJsonUnsafe({}),
-      ),
-    );
-    const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return cursorUsageResponseToLimits(body, checkedAt);
+
+    if (apiKey) {
+      if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
+        if (!attempted) {
+          return makeUnavailableUsageLimits({
+            checkedAt,
+            reason: "unsupported",
+            message: "Cursor usage for an API key requires the default Cursor endpoint.",
+          });
+        }
+      } else {
+        attempted = true;
+        const exchanged = yield* exchangeCursorApiKey(apiKey);
+        return yield* readUsage(exchanged);
+      }
+    }
+
+    return makeUnavailableUsageLimits({
+      checkedAt,
+      reason: attempted || configuredAuthToken ? "probeFailed" : "unsupported",
+      ...(attempted || configuredAuthToken
+        ? { message: "Cursor could not read usage limits." }
+        : {}),
+    });
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.orElseSucceed(() =>

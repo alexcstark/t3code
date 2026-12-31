@@ -41,7 +41,27 @@ const TokenFile = Schema.Struct({
   project_id: Schema.optional(Schema.String),
 });
 // The 1.5.x CLI never writes acp_token.json: it keeps its sign-in in the OS keyring, or in
-// antigravity-oauth-token without one or when T3 bypasses the keyring. It stores no OAuth client, so T3 cannot refresh it.
+// antigravity-oauth-token without one or when T3 bypasses the keyring. The token file stores no
+// OAuth client; refresh with the installed-app client shipped inside the local CLI binary.
+export interface AntigravityCliOAuthClient {
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+
+const CLI_CLIENT_ID = /[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com/g;
+const CLI_CLIENT_SECRET = /GOCSPX-[A-Za-z0-9_-]+/g;
+
+/** Installed-app clients live as plain strings in the Antigravity CLI binary. */
+export function extractAntigravityCliOAuthClients(
+  binary: Uint8Array,
+): ReadonlyArray<AntigravityCliOAuthClient> {
+  const text = Buffer.from(binary).toString("latin1");
+  const clientIds = [...new Set(text.match(CLI_CLIENT_ID) ?? [])];
+  const clientSecrets = [...new Set(text.match(CLI_CLIENT_SECRET) ?? [])];
+  return clientIds.flatMap((clientId) =>
+    clientSecrets.map((clientSecret) => ({ clientId, clientSecret })),
+  );
+}
 const CliToken = Schema.Struct({
   token: Schema.Struct({
     access_token: Schema.NonEmptyString,
@@ -321,6 +341,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   readonly profileDirectory: string;
   readonly authMethod: AntigravitySettings["authMethod"];
   readonly readKeyringSecret?: Effect.Effect<string | undefined, AntigravityKeyringError>;
+  readonly readCliOAuthClients?: Effect.Effect<ReadonlyArray<AntigravityCliOAuthClient>>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -339,6 +360,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     | { fingerprint: string; account: string; accessToken: string; expiresAt: number }
     | undefined;
   let generation = 0;
+  let cliOAuthClients: ReadonlyArray<AntigravityCliOAuthClient> | undefined;
+  let workingCliClient: AntigravityCliOAuthClient | undefined;
+  const readCliOAuthClients =
+    input.readCliOAuthClients ?? Effect.succeed([] as ReadonlyArray<AntigravityCliOAuthClient>);
 
   const request = (request: HttpClientRequest.HttpClientRequest) =>
     client.execute(request).pipe(
@@ -358,7 +383,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     let account: string;
     let projectId: string | undefined;
     if (!(yield* fs.exists(tokenPath))) {
-      cached = undefined;
       // Google account instances bypass the keyring, whose one entry every profile shares.
       const stored = (yield* fs.exists(cliTokenPath))
         ? yield* fs.readFileString(cliTokenPath)
@@ -366,6 +390,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           ? yield* readKeyringSecret
           : undefined;
       if (stored === undefined) {
+        cached = undefined;
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "unsupported",
@@ -373,23 +398,83 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         });
       }
       const { token } = yield* decodeCliToken(stored);
-      if (!(Date.parse(token.expiry ?? "") > now + 60_000)) {
-        return makeUnavailableUsageLimits({
-          checkedAt,
-          reason: "probeFailed",
-          message:
-            "Antigravity's saved sign-in has expired. Start an Antigravity turn to renew it, then refresh limits.",
-        });
-      }
-      accessToken = token.access_token;
-      account = yield* request(
-        HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
-          HttpClientRequest.setHeaders({ Authorization: `Bearer ${accessToken}` }),
-        ),
-      ).pipe(
-        Effect.flatMap(antigravityAccountFingerprint),
-        Effect.catch(() => sha256(`antigravity-cli\0${token.refresh_token || accessToken}`)),
+      const fingerprint = yield* sha256(
+        `antigravity-cli\0${token.refresh_token || token.access_token}`,
       );
+      if (cached?.fingerprint === fingerprint && cached.expiresAt > now + 60_000) {
+        accessToken = cached.accessToken;
+        account = cached.account;
+      } else {
+        cached = undefined;
+        if (Date.parse(token.expiry ?? "") > now + 60_000) {
+          accessToken = token.access_token;
+        } else if (token.refresh_token) {
+          cliOAuthClients ??= yield* readCliOAuthClients;
+          const candidates = workingCliClient
+            ? [
+                workingCliClient,
+                ...cliOAuthClients.filter(
+                  (client) =>
+                    client.clientId !== workingCliClient?.clientId ||
+                    client.clientSecret !== workingCliClient.clientSecret,
+                ),
+              ]
+            : cliOAuthClients;
+          let refreshed: typeof TokenResponse.Type | undefined;
+          for (const client of candidates) {
+            const next = yield* request(
+              HttpClientRequest.post("https://oauth2.googleapis.com/token").pipe(
+                HttpClientRequest.bodyUrlParams({
+                  client_id: client.clientId,
+                  client_secret: client.clientSecret,
+                  refresh_token: token.refresh_token,
+                  grant_type: "refresh_token",
+                }),
+              ),
+            ).pipe(Effect.flatMap(decodeTokenResponse), Effect.option);
+            if (Option.isSome(next)) {
+              refreshed = next.value;
+              workingCliClient = client;
+              break;
+            }
+          }
+          if (!refreshed) {
+            return makeUnavailableUsageLimits({
+              checkedAt,
+              reason: "probeFailed",
+              message:
+                "Antigravity's saved sign-in has expired. Start an Antigravity turn to renew it, then refresh limits.",
+            });
+          }
+          accessToken = refreshed.access_token;
+          if (generation === startedGeneration) {
+            cached = {
+              fingerprint,
+              account: fingerprint,
+              accessToken,
+              expiresAt: now + refreshed.expires_in * 1000,
+            };
+          }
+        } else {
+          return makeUnavailableUsageLimits({
+            checkedAt,
+            reason: "probeFailed",
+            message:
+              "Antigravity's saved sign-in has expired. Start an Antigravity turn to renew it, then refresh limits.",
+          });
+        }
+        account = yield* request(
+          HttpClientRequest.get("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
+            HttpClientRequest.setHeaders({ Authorization: `Bearer ${accessToken}` }),
+          ),
+        ).pipe(
+          Effect.flatMap(antigravityAccountFingerprint),
+          Effect.catch(() => sha256(`antigravity-cli\0${token.refresh_token || accessToken}`)),
+        );
+        if (cached?.fingerprint === fingerprint && generation === startedGeneration) {
+          cached = { ...cached, account };
+        }
+      }
     } else {
       const token = yield* fs.readFileString(tokenPath).pipe(Effect.flatMap(decodeTokenFile));
       projectId = token.project_id;
