@@ -22,6 +22,7 @@ const LEGACY_PERSISTED_STATE_KEYS = [
 
 export interface PersistedUiState {
   projectExpandedById?: Record<string, boolean>;
+  botExpandedById?: Record<string, boolean>;
   projectOrder?: string[];
   threadLastVisitedAtById?: Record<string, string>;
   collapsedProjectCwds?: string[];
@@ -44,6 +45,7 @@ export interface UiProjectState {
 export interface UiThreadState {
   threadLastVisitedAtById: Record<string, string>;
   threadChangedFilesExpandedById: Record<string, Record<string, boolean>>;
+  botExpandedById: Record<string, boolean>;
 }
 
 export interface UiEndpointState {
@@ -59,6 +61,7 @@ export interface UiState
 
 const initialState: UiState = {
   projectExpandedById: {},
+  botExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
   threadLastVisitedAtById: {},
@@ -144,6 +147,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
 
   return {
     projectExpandedById,
+    botExpandedById: sanitizeBooleanRecord(parsed.botExpandedById),
     projectOrder,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     threadChangedFilesExpandedById:
@@ -219,6 +223,7 @@ export function persistState(state: UiState): void {
       PERSISTED_STATE_KEY,
       JSON.stringify({
         projectExpandedById: state.projectExpandedById,
+        botExpandedById: state.botExpandedById,
         projectOrder: state.projectOrder,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
@@ -359,6 +364,19 @@ export function resolveProjectExpanded(
   return projectExpandedById[LEGACY_PROJECT_EXPANSION_DEFAULT_KEY] ?? true;
 }
 
+export function setBotExpanded(state: UiState, botKey: string, expanded: boolean): UiState {
+  if (!botKey || (state.botExpandedById[botKey] ?? false) === expanded) {
+    return state;
+  }
+  return {
+    ...state,
+    botExpandedById: {
+      ...state.botExpandedById,
+      [botKey]: expanded,
+    },
+  };
+}
+
 export function setProjectExpanded(
   state: UiState,
   projectIds: string | readonly string[],
@@ -430,6 +448,7 @@ interface UiStateStore extends UiState {
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
+  setBotExpanded: (botKey: string, expanded: boolean) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (
     currentProjectOrder: readonly string[],
@@ -483,6 +502,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     void window.desktopBridge?.setWindowProjectScope?.(keys);
   },
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
+  setBotExpanded: (botKey, expanded) => set((state) => setBotExpanded(state, botKey, expanded)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
   reorderProjects: (currentProjectOrder, draggedProjectIds, targetProjectIds) =>

@@ -55,6 +55,7 @@ import {
   scheduleForTask,
   tasksForRoutines,
 } from "./botDefinition";
+import { resolveGitParentBotThreadId } from "./botTree";
 import { useBotModel } from "./useBotModel";
 
 type RoutineSchedule = BotDefinition["routines"][number]["schedule"];
@@ -80,6 +81,11 @@ function DefinitionPreview({ definition }: { definition: BotDefinition }) {
         <BotAvatar index={definition.avatar} />
         <strong className="truncate">{definition.name}</strong>
       </div>
+      {definition.parent ? (
+        <p className="text-xs text-muted-foreground">
+          {gt("Parent bot: {parent}", { parent: definition.parent })}
+        </p>
+      ) : null}
       {definition.model ? (
         <div className="font-mono text-xs wrap-anywhere text-muted-foreground">
           {formatBotModel(definition.model)}
@@ -196,10 +202,16 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
   const tasks = (query.data?.tasks ?? []).filter((t) => t.threadId === threadId);
   const timezone = query.data?.timeZone;
   const remote = catalog?.entries.find((entry) => entry.definition.id === (bot ? slug : selected));
+  const publishedParentId = bot?.parentBotThreadId
+    ? shells.find(
+        (shell) => shell.environmentId === environmentId && shell.id === bot.parentBotThreadId,
+      )?.bot?.source?.id
+    : bot?.link?.parent;
   const local =
     bot && thread && timezone
       ? botForGit({
           id: slug,
+          parent: publishedParentId,
           name: thread.title,
           profile: bot,
           modelSelection: thread.modelSelection,
@@ -338,17 +350,32 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
           replaceOptions: true,
         });
     }
+    const resolvedParentBotThreadId =
+      definition.parent !== undefined
+        ? resolveGitParentBotThreadId({
+            shells,
+            environmentId,
+            repoProjectId: repo.id,
+            branch,
+            parentDefinitionId: definition.parent,
+            selfThreadId: thread?.id,
+          })
+        : bot?.link?.parent !== undefined
+          ? undefined
+          : bot?.parentBotThreadId;
     const saved = await save(
       {
         avatar: definition.avatar,
         instructions: definition.instructions,
         memories,
         paused: true,
+        ...(resolvedParentBotThreadId ? { parentBotThreadId: resolvedParentBotThreadId } : {}),
         link: {
           projectId: repo.id,
           origin: catalog.origin,
           branch,
           id: definition.id,
+          ...(definition.parent ? { parent: definition.parent } : {}),
           blob,
           sharedMemories: definition.memories,
           instructionsFromGit: definition.instructionsFromGit,
@@ -426,10 +453,12 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
       instructions: bot.instructions,
       memories: bot.memories,
       paused: bot.paused,
+      ...(bot.parentBotThreadId ? { parentBotThreadId: bot.parentBotThreadId } : {}),
       link: {
         projectId: repo.id,
         origin: catalog.origin,
         id: slug,
+        ...(local.definition.parent ? { parent: local.definition.parent } : {}),
         branch,
         blob: result.value.blob,
         sharedMemories: local.definition.memories,
@@ -452,6 +481,7 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
         paused: bot.paused,
         instructions: bot.instructions,
         memories: bot.memories,
+        ...(bot.parentBotThreadId ? { parentBotThreadId: bot.parentBotThreadId } : {}),
       }))
     )
       close();

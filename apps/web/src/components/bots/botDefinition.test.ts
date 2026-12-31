@@ -198,4 +198,30 @@ describe("Bot routines in Git", () => {
       }),
     ).toEqual({ selection: fallback, missingProvider: null });
   });
+
+  it("includes parent in the Git definition when set and omits self or absent parent", () => {
+    expect(
+      botForGit({
+        id: "ops",
+        parent: "portfolio-manager",
+        name: "Ops",
+        profile,
+        selectedMemories: new Set(),
+        tasks: [],
+        timezone: "UTC",
+      }).definition.parent,
+    ).toBe("portfolio-manager");
+
+    expect(
+      botForGit({
+        id: "ops",
+        parent: "ops",
+        name: "Ops",
+        profile,
+        selectedMemories: new Set(),
+        tasks: [],
+        timezone: "UTC",
+      }).definition.parent,
+    ).toBeUndefined();
+  });
 });

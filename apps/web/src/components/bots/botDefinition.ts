@@ -123,6 +123,7 @@ export function resolveImportedBotModel(input: {
 
 export function botForGit(input: {
   id: string;
+  parent?: string | undefined;
   name: string;
   profile: ThreadBotProfile;
   modelSelection?: ModelSelection;
@@ -153,8 +154,10 @@ export function botForGit(input: {
       schedule: scheduleForGit(task.schedule, input.timezone),
     });
   }
+  const parent = input.parent && input.parent !== input.id ? input.parent : undefined;
   const definition: BotDefinition = {
     id: input.id,
+    ...(parent ? { parent } : {}),
     name: input.name,
     avatar: profile.avatar,
     ...(input.modelSelection ? { model: canonicalBotModel(input.modelSelection) } : {}),

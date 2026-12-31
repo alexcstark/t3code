@@ -514,12 +514,14 @@ export { BOT_MEMORY_LIMIT, BOT_MEMORY_MAX_LENGTH } from "./botDefinitions.ts";
 export const ThreadBotSummary = Schema.Struct({
   avatar: BotAvatarIndex,
   paused: Schema.Boolean,
+  parentBotThreadId: Schema.optional(ThreadId),
   source: Schema.optional(BotSource),
 });
 
 export const ThreadBotProfile = Schema.Struct({
   avatar: BotAvatarIndex,
   paused: Schema.Boolean,
+  parentBotThreadId: Schema.optional(ThreadId),
   link: Schema.optional(BotLink),
   instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
   memories: BotMemories,

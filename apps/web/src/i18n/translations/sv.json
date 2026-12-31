@@ -12970,5 +12970,12 @@
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
   "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
-  "724a9c0b31c91d02": "Leverantören {provider} är inte tillgänglig på den här servern. Importen behåller den lokala eller förvalda modellen."
+  "724a9c0b31c91d02": "Leverantören {provider} är inte tillgänglig på den här servern. Importen behåller den lokala eller förvalda modellen.",
+  "d738bf1bc6ba398f": "Överordnad bot",
+  "c9bb2f91ab9bd6fc": "Ingen (översta nivån)",
+  "16a50cfc7cc4705b": "Under {name}",
+  "320732b7e59b9f25": "Underbottar",
+  "d01ec5c6daa3367c": "Överordnad bot: {parent}",
+  "452ad8f0ebb61830": "Dölj underbottar för {name}",
+  "290a2713ef24ba55": "Visa underbottar för {name}"
 }

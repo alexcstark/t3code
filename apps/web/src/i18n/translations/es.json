@@ -12958,5 +12958,12 @@
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
   "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
-  "724a9c0b31c91d02": "El proveedor {provider} no está disponible en este servidor. La importación conservará el modelo local o predeterminado."
+  "724a9c0b31c91d02": "El proveedor {provider} no está disponible en este servidor. La importación conservará el modelo local o predeterminado.",
+  "d738bf1bc6ba398f": "Bot principal",
+  "c9bb2f91ab9bd6fc": "Ninguno (nivel superior)",
+  "16a50cfc7cc4705b": "Bajo {name}",
+  "320732b7e59b9f25": "Subbots",
+  "d01ec5c6daa3367c": "Bot principal: {parent}",
+  "452ad8f0ebb61830": "Ocultar subbots de {name}",
+  "290a2713ef24ba55": "Mostrar subbots de {name}"
 }

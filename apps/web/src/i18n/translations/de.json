@@ -12963,5 +12963,12 @@
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
   "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
-  "724a9c0b31c91d02": "Der Anbieter {provider} ist auf diesem Server nicht verfügbar. Beim Import wird das lokale oder Standardmodell beibehalten."
+  "724a9c0b31c91d02": "Der Anbieter {provider} ist auf diesem Server nicht verfügbar. Beim Import wird das lokale oder Standardmodell beibehalten.",
+  "d738bf1bc6ba398f": "Übergeordneter Bot",
+  "c9bb2f91ab9bd6fc": "Keiner (oberste Ebene)",
+  "16a50cfc7cc4705b": "Unter {name}",
+  "320732b7e59b9f25": "Unter-Bots",
+  "d01ec5c6daa3367c": "Übergeordneter Bot: {parent}",
+  "452ad8f0ebb61830": "Unter-Bots von {name} ausblenden",
+  "290a2713ef24ba55": "Unter-Bots von {name} anzeigen"
 }

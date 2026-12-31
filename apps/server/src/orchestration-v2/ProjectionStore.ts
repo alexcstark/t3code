@@ -1885,10 +1885,21 @@ const linkCardStillAsks = (
   !DateTime.isGreaterThan(latestUserAuthoredMessageAt, item.startedAt ?? item.updatedAt);
 
 function botSummary(bot: ThreadBotProfile) {
-  const { avatar, paused, link } = bot;
-  if (!link) return { avatar, paused };
-  const { projectId, branch, id } = link;
-  return { avatar, paused, source: { projectId, branch, id } };
+  const { avatar, paused, parentBotThreadId, link } = bot;
+  const source = link
+    ? {
+        projectId: link.projectId,
+        branch: link.branch,
+        id: link.id,
+        ...(link.parent ? { parent: link.parent } : {}),
+      }
+    : undefined;
+  return {
+    avatar,
+    paused,
+    ...(parentBotThreadId ? { parentBotThreadId } : {}),
+    ...(source ? { source } : {}),
+  };
 }
 
 export function threadShellFromProjection(
