@@ -1,6 +1,13 @@
-import { BotDefinition, BotDefinitionId } from "@t3tools/contracts";
+import {
+  BotDefinition,
+  BotDefinitionId,
+  ProviderOptionSelectionValue,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { parseDocument, stringify } from "yaml";
+
+const compareCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const Base = {
   id: BotDefinitionId,
@@ -8,11 +15,23 @@ const Base = {
   prompt: Schema.String,
   session: Schema.optional(Schema.Literal("fresh")),
 };
+const StrictProviderId = Schema.String.check(Schema.isPattern(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/));
+const StrictOptionKey = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^\S(?:.*\S)?$/),
+);
+const HeaderModel = Schema.Struct({
+  provider: StrictProviderId,
+  model: TrimmedNonEmptyString,
+  options: Schema.optional(Schema.Record(StrictOptionKey, ProviderOptionSelectionValue)),
+});
 const Header = Schema.Struct({
   version: Schema.Literal(1),
   id: BotDefinitionId,
   name: Schema.String,
   avatar: Schema.optional(BotDefinition.fields.avatar),
+  model: Schema.optional(HeaderModel),
   instructionsFromGit: BotDefinition.fields.instructionsFromGit,
   memories: Schema.optional(BotDefinition.fields.memories),
   routines: Schema.optional(
@@ -30,7 +49,30 @@ const strict = { onExcessProperty: "error" } as const;
 const decodeHeader = Schema.decodeUnknownSync(Header, strict);
 const decodeDefinition = Schema.decodeUnknownSync(BotDefinition, strict);
 
+type ParsedModel = NonNullable<typeof Header.Type.model>;
 type ParsedRoutine = NonNullable<typeof Header.Type.routines>[number];
+
+function parseModel(model: ParsedModel) {
+  const options = Object.entries(model.options ?? {})
+    .toSorted(([a], [b]) => compareCodePoint(a, b))
+    .map(([id, value]) => ({ id, value }));
+  return {
+    instanceId: model.provider,
+    model: model.model,
+    ...(options.length ? { options } : {}),
+  };
+}
+
+function renderModel(model: NonNullable<BotDefinition["model"]>) {
+  const options = (model.options ?? [])
+    .toSorted((a, b) => compareCodePoint(a.id, b.id))
+    .map((option) => [option.id, option.value] as const);
+  return {
+    provider: model.instanceId,
+    model: model.model,
+    ...(options.length ? { options: Object.fromEntries(options) } : {}),
+  };
+}
 
 function parseSchedule(routine: ParsedRoutine) {
   if ("webhook" in routine) return { type: "webhook", signature: null, ...routine.webhook };
@@ -73,6 +115,7 @@ export function parseBotMarkdown(markdown: string, filename: string) {
     id: data.id,
     name: data.name,
     avatar: data.avatar ?? 1,
+    ...(data.model ? { model: parseModel(data.model) } : {}),
     instructions: source.slice(header[0].length).trim(),
     instructionsFromGit: data.instructionsFromGit,
     memories: data.memories ?? [],
@@ -111,6 +154,7 @@ export function renderBotMarkdown(definition: BotDefinition) {
       id: definition.id,
       name: definition.name,
       avatar: definition.avatar,
+      ...(definition.model ? { model: renderModel(definition.model) } : {}),
       ...(definition.instructionsFromGit && {
         instructionsFromGit: definition.instructionsFromGit,
       }),

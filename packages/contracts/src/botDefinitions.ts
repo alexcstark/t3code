@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ProjectId, ScheduledTaskId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { ScheduledTaskWebhookSchedule } from "./scheduledTaskWebhook.ts";
 
 export const BOT_MEMORY_LIMIT = 32;
@@ -65,10 +66,37 @@ const Routine = Schema.Struct({
     ScheduledTaskWebhookSchedule,
   ]),
 });
+const BOT_MODEL_MAX_LENGTH = 200;
+const BOT_MODEL_OPTIONS_LIMIT = 32;
+const BotModelOptionId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^\S(?:.*\S)?$/),
+);
+const BotModelOptionValue = Schema.Union([
+  TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_MODEL_MAX_LENGTH)),
+  Schema.Boolean,
+]);
+const BotModelOption = Schema.Struct({
+  id: BotModelOptionId,
+  value: BotModelOptionValue,
+});
+export const BotModelSelection = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_MODEL_MAX_LENGTH)),
+  options: Schema.optionalKey(
+    Schema.Array(BotModelOption).check(
+      Schema.isMaxLength(BOT_MODEL_OPTIONS_LIMIT),
+      Schema.makeFilter((items) => new Set(items.map((item) => item.id)).size === items.length),
+    ),
+  ),
+});
+
 export const BotDefinition = Schema.Struct({
   id: BotDefinitionId,
   name: Name,
   avatar: BotAvatarIndex,
+  model: Schema.optional(BotModelSelection),
   instructionsFromGit: InstructionsFromGit,
   instructions: Schema.String.check(Schema.isMaxLength(BOT_INSTRUCTIONS_MAX_LENGTH)),
   memories: BotMemories,
