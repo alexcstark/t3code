@@ -163,18 +163,19 @@ belong to the remote server. Limits need an OpenCode Go API key, or an OpenCode 
 in OpenCode with an API key. A Console browser sign-in alone does not report them. You can also add
 your Go API key as `OPENCODE_API_KEY` in the OpenCode instance's **Environment variables**, then
 refresh provider status. Cursor reports
-its monthly allowance, including separate Auto and API usage, for `CURSOR_AUTH_TOKEN` when it is set,
-otherwise for the account you signed in with in T3 or set as `CURSOR_API_KEY`.
+its monthly allowance, including separate Auto and API usage, for `CURSOR_AUTH_TOKEN` when it is set
+and still accepted, otherwise for the account you signed in with in T3 or set as `CURSOR_API_KEY`.
+An expired or rejected `CURSOR_AUTH_TOKEN` falls back to that signed-in account.
 Sign-in and API keys report limits only with Cursor's default API endpoint. If you configure a custom
 Cursor endpoint, use an explicit `CURSOR_AUTH_TOKEN` for limits.
 
-Cursor browser sign-in uses an SDK key that cannot read the monthly allowance. To show capacity
-for that account, add `CURSOR_USAGE_AUTH_FILE` in its **Environment variables**, pointing to the
-matching Cursor CLI `auth.json` on the server, then refresh provider status. Use a separate file
-for each account. T3 reads the file on each usage refresh so renewed CLI logins take effect without
-copying tokens into settings. `CURSOR_AUTH_TOKEN`, when set, takes priority over the file. If the
-configured file is missing or invalid, T3 leaves capacity unavailable rather than using another
-account's login.
+Cursor browser sign-in reports limits for that account. To read a different Cursor CLI login, add
+`CURSOR_USAGE_AUTH_FILE` in its **Environment variables**, pointing to the matching `auth.json` on
+the server, then refresh provider status. Use a separate file for each account. T3 reads the file
+on each usage refresh so renewed CLI logins take effect without copying tokens into settings.
+`CURSOR_AUTH_TOKEN`, when set and still accepted, takes priority over the file. If the configured
+file is missing or invalid, T3 leaves capacity unavailable rather than using another account's
+login.
 
 Grok reports the remaining subscription allowance and reset time for its current billing period
 after signing in with `grok login`. Explicit `XAI_API_KEY` connections and custom authentication

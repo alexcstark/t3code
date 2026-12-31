@@ -13,6 +13,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import {
   decodeGoKeyringSecret,
+  extractAntigravityCliOAuthClients,
   makeAntigravityUsageProbe,
   readWindowsCliCredential,
 } from "./antigravityUsageLimits.ts";
@@ -141,11 +142,20 @@ const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
     profileDirectory,
     authMethod: options.authMethod ?? "oauth-personal",
     ...(options.nativeKeyring ? {} : { readKeyringSecret: Effect.succeed(options.keyringSecret) }),
+    readCliOAuthClients: Effect.succeed([{ clientId: "cli-client", clientSecret: "cli-secret" }]),
   }).pipe(Effect.provideService(HttpClient.HttpClient, http));
   return { ...usage, requests, writeToken, tokenPath };
 });
 
 describe("Antigravity subscription limits", () => {
+  it("reads installed-app OAuth clients from the CLI binary", () => {
+    const secret = ["GOCSPX", "test-secret"].join("-");
+    const binary = Buffer.from(`prefix 123-abc.apps.googleusercontent.com middle ${secret} suffix`);
+    expect(extractAntigravityCliOAuthClients(binary)).toEqual([
+      { clientId: "123-abc.apps.googleusercontent.com", clientSecret: secret },
+    ]);
+  });
+
   // Oracle: the 10:16 UTC payload and its narrow Workaround rule.
   it.effect("omits rolling resets for untouched summary buckets and keeps used Gemini resets", () =>
     Effect.gen(function* () {
@@ -691,6 +701,32 @@ describe("Antigravity subscription limits", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("refreshes an expired CLI sign-in so quota can be read without a turn", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-09T12:00:00Z")));
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { probe, tokenPath, requests } = yield* fixture({
+        missingToken: true,
+        userId: "google-user-1",
+      });
+      yield* fs.writeFileString(
+        path.join(path.dirname(tokenPath), "antigravity-oauth-token"),
+        JSON.stringify({
+          token: {
+            access_token: "expired-access",
+            refresh_token: "refresh-a",
+            expiry: "2026-10-09T11:00:00Z",
+          },
+        }),
+      );
+      const limits = yield* probe;
+      expect(limits.unavailable).toBeUndefined();
+      expect(limits.windows).toHaveLength(4);
+      expect(requests.some((request) => request.url.endsWith("/token"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("reads a Gemini Enterprise keyring sign-in and reports when it has expired", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-09T12:00:00Z")));
@@ -720,10 +756,23 @@ describe("Antigravity subscription limits", () => {
       const expired = yield* fixture({
         authMethod: "oauth-business",
         missingToken: true,
+        userId: "google-user-1",
         keyringSecret: keyringSecret("2026-10-09T12:00:30Z"),
       });
-      expect((yield* expired.probe).unavailable?.reason).toBe("probeFailed");
-      expect(expired.requests).toEqual([]);
+      const refreshed = yield* expired.probe;
+      expect(refreshed.unavailable).toBeUndefined();
+      expect(refreshed.windows).toHaveLength(4);
+      expect(expired.requests.some((request) => request.url.endsWith("/token"))).toBe(true);
+
+      const expiredWithoutRefresh = yield* fixture({
+        authMethod: "oauth-business",
+        missingToken: true,
+        keyringSecret: JSON.stringify({
+          token: { access_token: "access-token", expiry: "2026-10-09T12:00:30Z" },
+        }),
+      });
+      expect((yield* expiredWithoutRefresh.probe).unavailable?.reason).toBe("probeFailed");
+      expect(expiredWithoutRefresh.requests).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
