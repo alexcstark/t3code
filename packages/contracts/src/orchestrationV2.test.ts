@@ -508,6 +508,48 @@ describe("thread open stats", () => {
   });
 });
 
+describe("bot avatar indices", () => {
+  it("decodes thread shells with future bot avatar indices from newer servers", () => {
+    const shell = {
+      id: "thread-bot",
+      projectId: "project-test",
+      title: "Bot",
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { rootThreadId: "thread-bot", parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+      createdBy: "user",
+      creationSource: "web",
+      latestRunId: null,
+      activeRunId: null,
+      status: "idle",
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 0,
+      visibleItemCount: 0,
+      createdAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+    };
+    const decode = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+    expect(decode({ ...shell, botSummary: { avatar: 99, paused: false } }).botSummary?.avatar).toBe(
+      99,
+    );
+    expect(() => decode({ ...shell, botSummary: { avatar: -1, paused: false } })).toThrow();
+    expect(() => decode({ ...shell, botSummary: { avatar: 1.5, paused: false } })).toThrow();
+  });
+});
+
 describe("background work kinds from older or newer servers", () => {
   const storedNotification = (source: unknown) => ({
     id: "notification",

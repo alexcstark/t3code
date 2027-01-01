@@ -1,5 +1,10 @@
 import * as Schema from "effect/Schema";
-import { ProjectId, ScheduledTaskId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  ProjectId,
+  ScheduledTaskId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { ScheduledTaskWebhookSchedule } from "./scheduledTaskWebhook.ts";
 
@@ -40,7 +45,8 @@ export const BotLink = Schema.Struct({
 export type BotLink = typeof BotLink.Type;
 
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 4000;
-export const BotAvatarIndex = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 16 }));
+// Unbounded non-negative int so adding avatars never breaks older clients' shell sync; UI falls back for unknown indices.
+export const BotAvatarIndex = NonNegativeInt;
 const Name = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
 const Routine = Schema.Struct({
   id: BotDefinitionId,
