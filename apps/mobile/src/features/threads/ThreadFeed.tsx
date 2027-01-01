@@ -4,6 +4,7 @@ import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { isQuietBotResponseText } from "@t3tools/shared/quietBotResponse";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -380,6 +381,7 @@ export interface ThreadFeedProps {
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly isBot?: boolean;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
   readonly threadTitle: string;
@@ -1962,6 +1964,7 @@ function renderFeedEntry(
     | "dispatchingMessageId"
     | "onEditPendingMessage"
     | "threadId"
+    | "isBot"
     | "workspaceRoot"
     | "worktreeSetup"
   > & {
@@ -2658,7 +2661,11 @@ function renderFeedEntry(
       );
     }
 
-    if (renderedText.trim().length === 0 && attachments.length === 0) {
+    if (
+      (renderedText.trim().length === 0 ||
+        (props.isBot === true && !message.streaming && isQuietBotResponseText(renderedText))) &&
+      attachments.length === 0
+    ) {
       return null;
     }
 
@@ -4296,6 +4303,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onUseArtifactTemplate: props.onUseArtifactTemplate,
             onCiteAssistantText: props.onCiteAssistantText,
             threadId: props.threadId,
+            isBot: props.isBot,
             copiedRowId,
             expandedWorkRows,
             workRowSizing,

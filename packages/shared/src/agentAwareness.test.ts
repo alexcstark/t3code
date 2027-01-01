@@ -25,6 +25,7 @@ describe("projectThreadAwarenessV2", () => {
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
         | "latestRunBackgroundWake"
+        | "latestRunQuiet"
         | "latestRunStopRequested"
         | "status"
         | "pendingBackgroundTasks"
@@ -60,6 +61,12 @@ describe("projectThreadAwarenessV2", () => {
       projectThreadAwarenessV2({
         ...input,
         thread: { ...input.thread, latestRunStopRequested: true },
+      }),
+    ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        ...input,
+        thread: { ...input.thread, latestRunQuiet: true },
       }),
     ).toBeNull();
   });

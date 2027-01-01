@@ -7,6 +7,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { isQuietBotResponseText } from "@t3tools/shared/quietBotResponse";
 import { searchableMessageSegments, searchablePlanSegments } from "@t3tools/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
@@ -315,13 +316,15 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       renderedSnapshot: RenderedSnapshot,
     ) {
       const { threadId, theme } = input;
-      const active = yield* sql<{ cwd: string | null }>`
-      SELECT COALESCE(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS cwd
+      const active = yield* sql<{ cwd: string | null; is_bot: number }>`
+      SELECT COALESCE(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS cwd,
+        json_extract(t.payload_json, '$.bot') IS NOT NULL AS is_bot
       FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id = t.project_id
       WHERE t.thread_id = ${threadId} AND t.deleted_at IS NULL AND p.deleted_at IS NULL
     `;
       if (!active[0]) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
       const cwd = active[0].cwd ?? undefined;
+      const isBot = active[0].is_bot === 1;
       const cacheKey = yield* encodeCacheKey({
         threadId,
         cwd,
@@ -392,7 +395,16 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
               emptyReplyRunIds.has(row.item.runId),
           ),
       );
-      return { payloads, toolPayloads, cwd, sequence, cacheKey, documentKey, sourceThreadIds };
+      return {
+        payloads,
+        toolPayloads,
+        cwd,
+        isBot,
+        sequence,
+        cacheKey,
+        documentKey,
+        sourceThreadIds,
+      };
     },
     (effect) => sql.withTransaction(effect).pipe(NodeSqliteClient.readOnly),
     (effect, input) =>
@@ -412,6 +424,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         const data = yield* snapshot(input, scans, renderedSnapshot);
         if (data.result) return Stream.succeed(data.result);
         const { cwd, sequence, cacheKey, documentKey, sourceThreadIds } = data;
+        const isBot = data.isBot === true;
         const payloads = data.payloads ?? [];
         const toolPayloads = data.toolPayloads ?? [];
         const decode = (row: FindPayload) =>
@@ -459,8 +472,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
             const segments =
               decoded.item.type === "assistant_message" &&
-              decoded.item.text === "" &&
-              embeddedResultRunIds.has(decoded.item.runId)
+              ((decoded.item.text === "" && embeddedResultRunIds.has(decoded.item.runId)) ||
+                (isBot && !decoded.item.streaming && isQuietBotResponseText(decoded.item.text)))
                 ? []
                 : yield* Cache.get(
                     key.text.length <= 32_768 ? textCache.text : textCache.largeText,

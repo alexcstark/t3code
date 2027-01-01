@@ -62,6 +62,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
   type RuntimeRequestId,
+  type ScheduledTaskId,
   RunId,
   type ThreadId,
   type TurnItemId,
@@ -70,6 +71,7 @@ import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import { isQuietBotResponseText } from "@t3tools/shared/quietBotResponse";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -640,6 +642,15 @@ type MessagesTimelineRowContent =
       runId: RunId;
       attemptId: RunAttemptId;
       label: string;
+      expanded: boolean;
+    }
+  | {
+      kind: "quiet-runs";
+      id: string;
+      createdAt: string;
+      runIds: ReadonlyArray<RunId>;
+      count: number;
+      scheduledTaskId?: ScheduledTaskId | undefined;
       expanded: boolean;
     }
   | {
@@ -1647,6 +1658,8 @@ export function deriveMessagesTimelineRows(
     expandedRunIds?: ReadonlySet<RunId>;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     expandedWorkGroupIds?: ReadonlySet<string>;
+    expandedQuietGroupIds?: ReadonlySet<string>;
+    isBot?: boolean;
     isWorking: boolean;
     /** Native subagent work has no app run; runless entries form the live response. */
     runlessWorkActive?: boolean;
@@ -2337,6 +2350,18 @@ export function deriveMessagesTimelineRows(
       timelineEntry.message.role === "assistant" &&
       runIdIsActiveResponse(timelineEntry.message.runId);
 
+    if (
+      input.isBot === true &&
+      timelineEntry.message.role === "assistant" &&
+      !timelineEntry.message.streaming &&
+      !assistantResponseStillInProgress &&
+      isQuietBotResponseText(timelineEntry.message.text) &&
+      (timelineEntry.message.attachments?.length ?? 0) === 0 &&
+      turnDiffSummaryByAssistantMessageId.get(timelineEntry.message.id) === undefined
+    ) {
+      continue;
+    }
+
     const showAssistantMeta =
       timelineEntry.message.role === "assistant" &&
       terminalAssistantMessageIds.has(timelineEntry.message.id) &&
@@ -2459,9 +2484,27 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = attachTrailingToolGroupsToAssistant(
+  const attached = attachTrailingToolGroupsToAssistant(
     attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
   );
+  const result =
+    input.isBot === true
+      ? foldQuietBotRuns({
+          rows: attached,
+          timelineEntries,
+          activeVisualResponseRunIds,
+          unsettledRunId,
+          runningRunId: input.runningRunId ?? null,
+          failedRunIds,
+          compactionRuns,
+          compactedRunIds,
+          liveSubagentEntryIds,
+          turnDiffSummaryByAssistantMessageId,
+          isPendingApproval,
+          expandedQuietGroupIds: input.expandedQuietGroupIds,
+          revealedMessageId: input.revealedMessageId ?? null,
+        })
+      : attached;
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
@@ -2551,6 +2594,180 @@ function attachCreatedThreadSummaries(
   });
 }
 
+function timelineRowRunId(row: MessagesTimelineRow): RunId | null {
+  switch (row.kind) {
+    case "message":
+    case "assistant-meta":
+      return row.message.runId ?? null;
+    case "turn-fold":
+    case "attempt-fold":
+    case "work-toggle":
+      return row.runId ?? null;
+    case "work":
+      return row.groupedEntries[0]?.runId ?? null;
+    case "work-live":
+      return row.entry.runId ?? null;
+    case "event":
+      return row.projectedItem.item.runId ?? null;
+    default:
+      return null;
+  }
+}
+
+const LOUD_BOT_EVENT_TYPES = new Set([
+  "error",
+  "approval_request",
+  "user_input_request",
+  "secret_request",
+  "link_request",
+  "fork",
+  "handoff",
+]);
+
+function foldQuietBotRuns(input: {
+  readonly rows: MessagesTimelineRow[];
+  readonly timelineEntries: ReadonlyArray<TimelineEntry>;
+  readonly activeVisualResponseRunIds: ReadonlySet<RunId>;
+  readonly unsettledRunId: RunId | null;
+  readonly runningRunId: RunId | null;
+  readonly failedRunIds: ReadonlySet<RunId>;
+  readonly compactionRuns: ReadonlyMap<RunId, OrchestrationV2IdleCompaction | undefined>;
+  readonly compactedRunIds: ReadonlySet<RunId>;
+  readonly liveSubagentEntryIds: ReadonlySet<string>;
+  readonly turnDiffSummaryByAssistantMessageId: ReadonlyMap<MessageId, TurnDiffSummary>;
+  readonly isPendingApproval: (entry: WorkLogEntry) => boolean;
+  readonly expandedQuietGroupIds: ReadonlySet<string> | undefined;
+  readonly revealedMessageId: MessageId | null;
+}): MessagesTimelineRow[] {
+  const scheduledTaskIdByRunId = new Map<RunId, ScheduledTaskId>();
+  const disqualifiedRunIds = new Set<RunId>();
+
+  for (const entry of input.timelineEntries) {
+    const runId =
+      entry.kind === "message"
+        ? (entry.message.runId ?? null)
+        : entry.kind === "work"
+          ? (entry.entry.runId ?? null)
+          : entry.kind === "event"
+            ? (entry.projectedItem.item.runId ?? null)
+            : entry.kind === "proposed-plan"
+              ? (entry.proposedPlan.runId ?? null)
+              : entry.runId;
+    if (runId === null) continue;
+    if (
+      input.activeVisualResponseRunIds.has(runId) ||
+      runId === input.unsettledRunId ||
+      runId === input.runningRunId ||
+      input.failedRunIds.has(runId) ||
+      input.compactionRuns.has(runId) ||
+      input.compactedRunIds.has(runId)
+    ) {
+      disqualifiedRunIds.add(runId);
+      continue;
+    }
+    if (entry.kind === "message") {
+      if (entry.message.role === "user") {
+        if (entry.message.scheduledTaskId !== undefined) {
+          if (!scheduledTaskIdByRunId.has(runId)) {
+            scheduledTaskIdByRunId.set(runId, entry.message.scheduledTaskId);
+          }
+        } else {
+          // Keep user-typed prompts and mid-run user steers visible outside quiet folds.
+          disqualifiedRunIds.add(runId);
+        }
+      } else if (entry.message.role === "assistant") {
+        if (
+          entry.message.streaming ||
+          !isQuietBotResponseText(entry.message.text) ||
+          (entry.message.attachments?.length ?? 0) > 0 ||
+          input.turnDiffSummaryByAssistantMessageId.has(entry.message.id)
+        ) {
+          disqualifiedRunIds.add(runId);
+        }
+      }
+    } else if (
+      entry.kind === "proposed-plan" ||
+      entry.kind === "html-render" ||
+      entry.kind === "sent-message" ||
+      entry.kind === "mcp-app"
+    ) {
+      disqualifiedRunIds.add(runId);
+    } else if (entry.kind === "event") {
+      if (
+        LOUD_BOT_EVENT_TYPES.has(entry.projectedItem.item.type) ||
+        input.liveSubagentEntryIds.has(entry.id)
+      ) {
+        disqualifiedRunIds.add(runId);
+      }
+    } else if (entry.kind === "work" && input.isPendingApproval(entry.entry)) {
+      disqualifiedRunIds.add(runId);
+    }
+  }
+
+  const quietRunIds = new Set<RunId>();
+  for (const runId of scheduledTaskIdByRunId.keys()) {
+    if (!disqualifiedRunIds.has(runId)) {
+      quietRunIds.add(runId);
+    }
+  }
+  if (quietRunIds.size === 0) return input.rows;
+
+  const folded: MessagesTimelineRow[] = [];
+  let index = 0;
+  while (index < input.rows.length) {
+    const firstRow = input.rows[index]!;
+    const firstRunId = timelineRowRunId(firstRow);
+    if (firstRunId === null || !quietRunIds.has(firstRunId)) {
+      folded.push(firstRow);
+      index += 1;
+      continue;
+    }
+
+    const spanRows: MessagesTimelineRow[] = [];
+    const spanRunIds: RunId[] = [];
+    const seenRunIds = new Set<RunId>();
+    let containsRevealedMessage = false;
+    while (index < input.rows.length) {
+      const candidate = input.rows[index]!;
+      const candidateRunId = timelineRowRunId(candidate);
+      if (candidateRunId === null || !quietRunIds.has(candidateRunId)) break;
+      spanRows.push(candidate);
+      if (!seenRunIds.has(candidateRunId)) {
+        seenRunIds.add(candidateRunId);
+        spanRunIds.push(candidateRunId);
+      }
+      if (
+        input.revealedMessageId !== null &&
+        candidate.kind === "message" &&
+        candidate.message.id === input.revealedMessageId
+      ) {
+        containsRevealedMessage = true;
+      }
+      index += 1;
+    }
+
+    const groupId = `quiet-runs:${spanRunIds[0]!}`;
+    const expanded =
+      containsRevealedMessage || (input.expandedQuietGroupIds?.has(groupId) ?? false);
+    const createdAt = spanRows.at(-1)?.createdAt ?? firstRow.createdAt ?? "";
+    const scheduledTaskId =
+      spanRunIds.length === 1 ? scheduledTaskIdByRunId.get(spanRunIds[0]!) : undefined;
+    folded.push({
+      kind: "quiet-runs",
+      id: groupId,
+      createdAt,
+      runIds: spanRunIds,
+      count: spanRunIds.length,
+      ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
+      expanded,
+    });
+    if (expanded) {
+      folded.push(...spanRows);
+    }
+  }
+  return folded;
+}
+
 const WORKTREE_SETUP_ROW_ID = "worktree-setup-row";
 
 export type MessagesTimelineRowsInput = Parameters<typeof deriveMessagesTimelineRows>[0];
@@ -2606,6 +2823,7 @@ function replaceStreamingMessageRows(
     expandedRunIds: previousExpandedRuns,
     expandedAttemptIds: previousExpandedAttempts,
     expandedWorkGroupIds: previousExpandedGroups,
+    expandedQuietGroupIds: previousExpandedQuietGroups,
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
     availableRevertTurnCounts: previousAvailableRevertTurnCounts,
     ...previousContext
@@ -2617,6 +2835,7 @@ function replaceStreamingMessageRows(
     expandedRunIds,
     expandedAttemptIds,
     expandedWorkGroupIds,
+    expandedQuietGroupIds,
     pendingApprovalRequestIds,
     availableRevertTurnCounts,
     ...context
@@ -2629,6 +2848,7 @@ function replaceStreamingMessageRows(
     !shallow(previousExpandedRuns, expandedRunIds) ||
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
     !shallow(previousExpandedGroups, expandedWorkGroupIds) ||
+    !shallow(previousExpandedQuietGroups, expandedQuietGroupIds) ||
     !shallow(previousPendingApprovalRequestIds, pendingApprovalRequestIds) ||
     !shallow(previousAvailableRevertTurnCounts, availableRevertTurnCounts) ||
     !sameCheckpointSummaries(previousCheckpoints, turnDiffSummaries)
@@ -2847,6 +3067,18 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.expanded === bf.expanded &&
         anchors.length === nextAnchors.length &&
         anchors.every((id, index) => id === nextAnchors[index])
+      );
+    }
+
+    case "quiet-runs": {
+      const bq = b as typeof a;
+      return (
+        a.createdAt === bq.createdAt &&
+        a.count === bq.count &&
+        a.scheduledTaskId === bq.scheduledTaskId &&
+        a.expanded === bq.expanded &&
+        a.runIds.length === bq.runIds.length &&
+        a.runIds.every((id, index) => id === bq.runIds[index])
       );
     }
 

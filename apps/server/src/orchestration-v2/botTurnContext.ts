@@ -4,6 +4,7 @@ import {
   type RunId,
   type ThreadBotProfile,
 } from "@t3tools/contracts";
+import { QUIET_BOT_REPLY_TOKEN } from "@t3tools/shared/quietBotResponse";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -92,6 +93,11 @@ export const makeBotTurnContext = Effect.gen(function* () {
     const context = [
       "Bot: " + title,
       instructions,
+      ...(message.scheduledTaskId !== undefined
+        ? [
+            `If this routine has nothing to report to the user, reply with only ${QUIET_BOT_REPLY_TOKEN} (or leave your reply empty) so the run stays quiet.`,
+          ]
+        : []),
       ...memories.map((memory) => "Remember: " + memory),
     ]
       .filter(Boolean)

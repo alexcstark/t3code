@@ -3996,6 +3996,8 @@
   "5b7dfaf95a5da994": "{title} {before} → {after} token",
   "9f53a68da14181e5": "无法加载工作记录，点击重试。",
   "2e5c8e3a72fe169b": "正在加载工作记录",
+  "6334bb22108e8fd5": "Quiet run · {title}",
+  "267b00a52a3b15a2": "{count, plural, =1 {Quiet run} other {{count} quiet runs}}",
   "70267e0b78c1df51": "发送一条消息开始对话。",
   "fcb06624d70ce0f1": [
     {

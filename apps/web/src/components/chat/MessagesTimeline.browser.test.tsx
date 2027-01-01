@@ -1449,6 +1449,46 @@ describe("MessagesTimeline automation prompts", () => {
     expect(screen.button(/^Automation/).textContent).toContain("Triage the inbox");
   });
 
+  it("folds quiet bot automation runs and hides empty or NO_REPLY responses", async () => {
+    const quietRun1 = RunId.make("run-quiet-1");
+    const quietRun2 = RunId.make("run-quiet-2");
+    setup({ scheduledTasks: [{ id: TASK_ID, title: "DevOps event watch" }] });
+    await using screen = await renderTimeline(
+      [
+        message(
+          AUTOMATION_PROMPT,
+          { scheduledTaskId: TASK_ID, runId: quietRun1 },
+          "quiet-prompt-1",
+        ),
+        message("", { role: "assistant", runId: quietRun1 }, "quiet-reply-1"),
+      ],
+      { botIdentity: { avatar: 0, name: "DevOps" } },
+    );
+
+    const toggle = screen.button(/Quiet run · DevOps event watch/);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.text()).not.toContain("(empty response)");
+    expect(screen.buttons(/^Automation/)).toHaveLength(0);
+
+    await click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.button(/^Automation/).textContent).toContain("DevOps event watch");
+    expect(screen.text()).not.toContain("(empty response)");
+
+    await using multi = await renderTimeline(
+      [
+        message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID, runId: quietRun1 }, "multi-p1"),
+        message("", { role: "assistant", runId: quietRun1 }, "multi-r1"),
+        message(AUTOMATION_PROMPT, { scheduledTaskId: TASK_ID, runId: quietRun2 }, "multi-p2"),
+        message("NO_REPLY", { role: "assistant", runId: quietRun2 }, "multi-r2"),
+      ],
+      { botIdentity: { avatar: 0, name: "DevOps" } },
+    );
+    expect(multi.button(/2 quiet runs/).getAttribute("aria-expanded")).toBe("false");
+    expect(multi.text()).not.toContain("(empty response)");
+    expect(multi.text()).not.toContain("NO_REPLY");
+  });
+
   it("leaves ordinary user messages as full bubbles", async () => {
     setup();
     await using screen = await renderTimeline([message(AUTOMATION_PROMPT)]);

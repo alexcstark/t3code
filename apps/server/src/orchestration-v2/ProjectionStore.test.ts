@@ -8408,6 +8408,333 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       }),
   );
 
+  it.effect(
+    "keeps quiet completed bot runs out of latestRun and marks latestRunQuiet in SQL, memory, and awareness",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const t0 = DateTime.makeUnsafe("2026-09-01T10:00:00.000Z");
+        const t1 = DateTime.makeUnsafe("2026-09-01T10:01:00.000Z");
+        const t2 = DateTime.makeUnsafe("2026-09-01T10:05:00.000Z");
+        const t3 = DateTime.makeUnsafe("2026-09-01T10:06:00.000Z");
+        const t4 = DateTime.makeUnsafe("2026-09-01T10:10:00.000Z");
+        const t5 = DateTime.makeUnsafe("2026-09-01T10:15:00.000Z");
+        const threadId = ThreadId.make("thread:projection-shell-quiet-bot");
+        const projectId = ProjectId.make("project:projection-shell-quiet-bot");
+        const loudRunId = RunId.make("run:quiet-bot:1");
+        const emptyQuietRunId = RunId.make("run:quiet-bot:2");
+        const tokenQuietRunId = RunId.make("run:quiet-bot:3");
+        const sentMessageRunId = RunId.make("run:quiet-bot:4");
+
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:thread"),
+          type: "thread.created",
+          threadId,
+          occurredAt: t0,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId,
+            title: "DevOps",
+            bot: {
+              avatar: 1,
+              instructions: "Watch events.",
+              memories: [],
+              paused: false,
+              revision: CommandId.make("cmd:quiet-bot:rev"),
+            },
+            providerInstanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: t0,
+            updatedAt: t0,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: t1,
+            deletedAt: null,
+          },
+        });
+
+        const readShells = Effect.gen(function* () {
+          const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
+            (thread) => thread.id === threadId,
+          );
+          const memoryShell = ProjectionStore.threadShellFromProjection(
+            yield* projectionStore.getThreadProjection(threadId),
+          );
+          const awareness = (yield* projectionStore.getAgentAwarenessSnapshot(threadId)).threads[0];
+          return {
+            shells: [sqlShell, memoryShell].map((shell) => ({
+              latestRunId: shell?.latestRunId ?? null,
+              latestRunQuiet: shell?.latestRunQuiet ?? false,
+              activeRunId: shell?.activeRunId ?? null,
+              status: shell?.status ?? null,
+            })),
+            awarenessQuiet: awareness?.latestRunQuiet ?? false,
+          };
+        });
+
+        // 1. A real completed run surfaces normally.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run1"),
+          type: "run.created",
+          threadId,
+          runId: loudRunId,
+          nodeId: NodeId.make("node:quiet-bot:1"),
+          driver,
+          occurredAt: t0,
+          payload: {
+            id: loudRunId,
+            threadId,
+            ordinal: 1,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user1"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t0,
+            startedAt: t0,
+            completedAt: t1,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg1"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t1,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant1"),
+            threadId,
+            runId: loudRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "Verified main.",
+            attachments: [],
+            streaming: false,
+            createdAt: t1,
+            updatedAt: t1,
+          },
+        });
+        const afterLoud = yield* readShells;
+        assert.deepStrictEqual(afterLoud.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: false, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: false, activeRunId: null, status: "completed" },
+        ]);
+        assert.isFalse(afterLoud.awarenessQuiet);
+
+        // 2. While a routine run is active, it still shows as running.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run2-start"),
+          type: "run.created",
+          threadId,
+          runId: emptyQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:2"),
+          driver,
+          occurredAt: t2,
+          payload: {
+            id: emptyQuietRunId,
+            threadId,
+            ordinal: 2,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user2"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "running",
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        const whileRunning = yield* readShells;
+        assert.deepStrictEqual(whileRunning.shells, [
+          {
+            latestRunId: emptyQuietRunId,
+            latestRunQuiet: false,
+            activeRunId: emptyQuietRunId,
+            status: "running",
+          },
+          {
+            latestRunId: emptyQuietRunId,
+            latestRunQuiet: false,
+            activeRunId: emptyQuietRunId,
+            status: "running",
+          },
+        ]);
+
+        // 3. Completing with no reply reverts latestRun to the prior meaningful run and sets latestRunQuiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run2-done"),
+          type: "run.updated",
+          threadId,
+          occurredAt: t3,
+          payload: {
+            id: emptyQuietRunId,
+            threadId,
+            ordinal: 2,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user2"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t2,
+            startedAt: t2,
+            completedAt: t3,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        const afterEmptyQuiet = yield* readShells;
+        assert.deepStrictEqual(afterEmptyQuiet.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+        ]);
+        assert.isTrue(afterEmptyQuiet.awarenessQuiet);
+
+        // 4. Completing with only NO_REPLY also stays quiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run3"),
+          type: "run.created",
+          threadId,
+          runId: tokenQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:3"),
+          driver,
+          occurredAt: t4,
+          payload: {
+            id: tokenQuietRunId,
+            threadId,
+            ordinal: 3,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user3"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t4,
+            startedAt: t4,
+            completedAt: t4,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg3"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t4,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant3"),
+            threadId,
+            runId: tokenQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "  NO_REPLY\n",
+            attachments: [],
+            streaming: false,
+            createdAt: t4,
+            updatedAt: t4,
+          },
+        });
+        const afterTokenQuiet = yield* readShells;
+        assert.deepStrictEqual(afterTokenQuiet.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+        ]);
+
+        // 5. A run that speaks via send_to_user counts as user-facing output and clears latestRunQuiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run4"),
+          type: "run.created",
+          threadId,
+          runId: sentMessageRunId,
+          nodeId: NodeId.make("node:quiet-bot:4"),
+          driver,
+          occurredAt: t5,
+          payload: {
+            id: sentMessageRunId,
+            threadId,
+            ordinal: 4,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user4"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t5,
+            startedAt: t5,
+            completedAt: t5,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:tool4"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t5,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:send4"),
+            threadId,
+            runId: sentMessageRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "dynamic_tool",
+            toolName: "mcp__t3-code__send_to_user",
+            status: "completed",
+            title: "Send a message to the user",
+            input: { message: "Deploy finished." },
+            output: { sentMessage: "Deploy finished.", message: "Shown to the user." },
+            startedAt: t5,
+            completedAt: t5,
+            updatedAt: t5,
+          },
+        });
+        const afterSentMessage = yield* readShells;
+        assert.deepStrictEqual(afterSentMessage.shells, [
+          {
+            latestRunId: sentMessageRunId,
+            latestRunQuiet: false,
+            activeRunId: null,
+            status: "completed",
+          },
+          {
+            latestRunId: sentMessageRunId,
+            latestRunQuiet: false,
+            activeRunId: null,
+            status: "completed",
+          },
+        ]);
+        assert.isFalse(afterSentMessage.awarenessQuiet);
+      }),
+  );
+
   it.effect("only exposes interruptible runs through the shell activeRunId", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

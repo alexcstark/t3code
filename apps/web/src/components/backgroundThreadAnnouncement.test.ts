@@ -198,6 +198,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
       readonly awaited?: true;
     }>;
     readonly latestRunBackgroundWake?: boolean;
+    readonly latestRunQuiet?: boolean;
     readonly latestRunStopRequested?: boolean;
   }) => {
     const pendingBackgroundTasks = overrides?.pendingBackgroundTasks ?? [];
@@ -207,6 +208,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
       source: {
         pendingBackgroundTasks,
         latestRunBackgroundWake: overrides?.latestRunBackgroundWake ?? false,
+        latestRunQuiet: overrides?.latestRunQuiet ?? false,
         latestRunStopRequested: overrides?.latestRunStopRequested ?? false,
       },
     });
@@ -215,6 +217,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
   it("suppresses Done while awaited background work or a monitor wake holds completion, or when stop was requested", () => {
     const heldCases = [
       { latestRunStopRequested: true },
+      { latestRunQuiet: true },
       { pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" as const }] },
       {
         pendingBackgroundTasks: [

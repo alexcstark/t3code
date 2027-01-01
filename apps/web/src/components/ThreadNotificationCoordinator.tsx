@@ -389,7 +389,10 @@ export function startThreadNotifications(
       const visible = notificationVisible(environmentId, state.thread.projectId, state.thread.id);
       entry.gate.observe(state.thread.id, prior, visible ? state : { ...state, attention: null }, {
         archived: state.thread.archivedAt !== null,
-        quiet: !visible || state.raw.latestRunStopRequested === true,
+        quiet:
+          !visible ||
+          state.raw.latestRunStopRequested === true ||
+          state.raw.latestRunQuiet === true,
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }

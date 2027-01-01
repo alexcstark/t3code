@@ -1,4 +1,9 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
+import {
+  isQuietBotResponseText,
+  QUIET_BOT_REPLY_TOKEN,
+  turnItemCountsAsBotOutput,
+} from "@t3tools/shared/quietBotResponse";
 import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -1294,6 +1299,7 @@ type ShellThreadRow = {
   readonly latest_run_started_at: string | null;
   readonly latest_run_completed_at: string | null;
   readonly latest_run_stop_requested: number;
+  readonly latest_run_quiet: number;
   readonly latest_run_background_wake: number;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
@@ -1915,12 +1921,18 @@ export function threadShellFromProjection(
   // T3 Code's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
-  const latestRun =
-    usageLimitRunPresentedAsLatest(
-      runs,
-      projection.turnItems,
-      providerSession?.lastError ?? null,
-    ) ?? latestUnheldRun(runs);
+  const presentedRuns = runs.filter((run) => !isQuietCompletedBotRunForShell(run, projection));
+  const newestUnheldRun = latestUnheldRun(runs);
+  const usageLimitRun = usageLimitRunPresentedAsLatest(
+    runs,
+    projection.turnItems,
+    providerSession?.lastError ?? null,
+  );
+  const latestRun = usageLimitRun ?? latestUnheldRun(presentedRuns);
+  const latestRunQuiet =
+    usageLimitRun === null &&
+    newestUnheldRun !== null &&
+    isQuietCompletedBotRunForShell(newestUnheldRun, projection);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -2024,6 +2036,7 @@ export function threadShellFromProjection(
       projection.turnItems.some(
         (item) => item.runId === latestRun.id && item.type === "run_interrupt_request",
       ),
+    latestRunQuiet,
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
@@ -2124,6 +2137,26 @@ function isSilentRunForShell(
   );
 }
 
+function isQuietCompletedBotRunForShell(
+  run: OrchestrationV2ThreadProjection["runs"][number],
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages" | "turnItems">,
+): boolean {
+  if (projection.thread.bot === undefined || run.status !== "completed") return false;
+  if (
+    projection.messages.some(
+      (message) =>
+        message.runId === run.id &&
+        message.role === "assistant" &&
+        !isQuietBotResponseText(message.text),
+    )
+  ) {
+    return false;
+  }
+  return !projection.turnItems.some(
+    (item) => item.runId === run.id && turnItemCountsAsBotOutput(item),
+  );
+}
+
 const BACKGROUND_WAKE_SOURCE_KINDS = new Set(["background_task", "command", "monitor"]);
 
 function isBackgroundWakeRunForShell(
@@ -2165,6 +2198,7 @@ type ShellThreadState = {
   readonly latestRunStartedAt: DateTime.Utc | null;
   readonly latestRunCompletedAt: DateTime.Utc | null;
   readonly latestRunStopRequested: boolean;
+  readonly latestRunQuiet: boolean;
   readonly latestRunBackgroundWake: boolean;
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
@@ -2339,6 +2373,7 @@ function shellFromState(input: {
     latestRunStartedAt: input.state.latestRunStartedAt,
     latestRunCompletedAt: input.state.latestRunCompletedAt,
     latestRunStopRequested: input.state.latestRunStopRequested,
+    latestRunQuiet: input.state.latestRunQuiet,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
@@ -8479,8 +8514,78 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
       )`;
     };
+    const trimmedJsWhitespace = (expr: Statement.Fragment) => sql`trim(
+      coalesce(${expr}, ''),
+      char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195,
+        8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)
+    )`;
+
+    // Mirrors isQuietCompletedBotRunForShell.
+    const isQuietCompletedBotShellRun = (alias: string) => {
+      const run = sql.literal(alias);
+      return sql`(
+        ${run}.status = 'completed'
+        AND EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads bot_thread
+          WHERE bot_thread.thread_id = ${run}.thread_id
+            AND json_extract(bot_thread.payload_json, '$.bot') IS NOT NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_messages bot_msg
+          WHERE bot_msg.thread_id = ${run}.thread_id AND bot_msg.run_id = ${run}.run_id
+            AND bot_msg.role = 'assistant'
+            AND ${trimmedJsWhitespace(sql`json_extract(bot_msg.payload_json, '$.text')`)} <> ''
+            AND ${trimmedJsWhitespace(sql`json_extract(bot_msg.payload_json, '$.text')`)} <> ${QUIET_BOT_REPLY_TOKEN}
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items bot_item
+          WHERE bot_item.thread_id = ${run}.thread_id AND bot_item.run_id = ${run}.run_id
+            AND (
+              (
+                bot_item.type = 'assistant_message'
+                AND ${trimmedJsWhitespace(sql`json_extract(bot_item.payload_json, '$.text')`)} <> ''
+                AND ${trimmedJsWhitespace(sql`json_extract(bot_item.payload_json, '$.text')`)} <> ${QUIET_BOT_REPLY_TOKEN}
+              )
+              OR bot_item.type IN (
+                'proposed_plan',
+                'error',
+                'approval_request',
+                'user_input_request',
+                'secret_request',
+                'link_request'
+              )
+              OR (
+                bot_item.type = 'dynamic_tool'
+                AND bot_item.status <> 'failed'
+                AND (
+                  (
+                    (
+                      json_extract(bot_item.payload_json, '$.toolName') = 'send_to_user'
+                      OR json_extract(bot_item.payload_json, '$.toolName') LIKE '%_send_to_user'
+                      OR json_extract(bot_item.payload_json, '$.toolName') LIKE '%.send_to_user'
+                      OR json_extract(bot_item.payload_json, '$.toolName') = 'execute'
+                    )
+                    AND instr(bot_item.payload_json, '"sentMessage"') > 0
+                  )
+                  OR (
+                    (
+                      json_extract(bot_item.payload_json, '$.toolName') = 'html_render'
+                      OR json_extract(bot_item.payload_json, '$.toolName') LIKE '%_html_render'
+                      OR json_extract(bot_item.payload_json, '$.toolName') LIKE '%.html_render'
+                      OR json_extract(bot_item.payload_json, '$.toolName') = 'execute'
+                    )
+                    AND instr(bot_item.payload_json, '"htmlRender"') > 0
+                  )
+                  OR instr(bot_item.payload_json, '"_t3McpApp"') > 0
+                )
+              )
+            )
+        )
+      )`;
+    };
+
     // The newest run not held or outlived before it started, matching latestUnheldRun.
-    const presentedShellRunId = (threadId: Statement.Fragment) => sql`(
+    const shellRunIdQuery = (threadId: Statement.Fragment, excludeQuietBotRuns: boolean) => sql`(
       SELECT candidate.run_id
       FROM orchestration_v2_projection_runs candidate
       WHERE candidate.thread_id = ${threadId}
@@ -8498,6 +8603,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               AND earlier.ordinal < candidate.ordinal
               AND earlier.status <> 'queued'
               AND NOT ${isSilentShellRun("earlier")}
+              ${excludeQuietBotRuns ? sql`AND NOT ${isQuietCompletedBotShellRun("earlier")}` : sql``}
               AND (
                 earlier.completed_at IS NULL
                 OR julianday(earlier.completed_at) >= julianday(candidate.completed_at)
@@ -8505,9 +8611,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           )
         )
         AND NOT ${isSilentShellRun("candidate")}
+        ${excludeQuietBotRuns ? sql`AND NOT ${isQuietCompletedBotShellRun("candidate")}` : sql``}
       ORDER BY candidate.ordinal DESC, candidate.run_id DESC
       LIMIT 1
     )`;
+    const newestUnheldShellRunId = (threadId: Statement.Fragment) =>
+      shellRunIdQuery(threadId, false);
+    const presentedShellRunId = (threadId: Statement.Fragment) => shellRunIdQuery(threadId, true);
 
     // Mirrors isBackgroundWakeRunForShell. Stored sources keep the legacy encoding, where a
     // command is background_command and a subagent is background_task with work "subagent".
@@ -8566,6 +8676,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE stop_request.thread_id = t.thread_id AND stop_request.run_id = presented.run_id
                   AND stop_request.type = 'run_interrupt_request'
               ) AS latest_run_stop_requested,
+              CASE
+                WHEN json_extract(t.payload_json, '$.bot') IS NOT NULL
+                  AND newest.run_id IS NOT NULL
+                  AND ${isQuietCompletedBotShellRun("newest")}
+                  THEN 1
+                ELSE 0
+              END AS latest_run_quiet,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
@@ -8707,6 +8824,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               ORDER BY r.ordinal DESC, r.run_id DESC
               LIMIT 1
             )
+            LEFT JOIN orchestration_v2_projection_runs newest
+              ON newest.run_id = ${newestUnheldShellRunId(sql.literal("t.thread_id"))}
             LEFT JOIN orchestration_v2_projection_runs presented
               ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
             LEFT JOIN orchestration_v2_projection_runs blocked ON blocked.run_id = (
@@ -9282,6 +9401,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             ? null
             : DateTime.makeUnsafe(row.latest_run_completed_at);
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
+        let latestRunQuiet = row.latest_run_quiet === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
         if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
           const blockingFailure = yield* decodeTurnItemPayload(
@@ -9296,6 +9416,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             terminalFailureItem = blockingFailure;
             latestRunId = RunId.make(row.blocking_run_id);
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
+            latestRunQuiet = false;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
             latestRunStatus = "failed";
             latestRunRequestedAt =
@@ -9337,6 +9458,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           latestRunStartedAt,
           latestRunCompletedAt,
           latestRunStopRequested,
+          latestRunQuiet,
           latestRunBackgroundWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
@@ -9620,6 +9742,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               activityRunStatus: state.activityRunStatus,
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,
+              latestRunQuiet: state.latestRunQuiet,
               latestRunBackgroundWake: state.latestRunBackgroundWake,
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
