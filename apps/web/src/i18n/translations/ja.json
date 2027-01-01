@@ -3989,6 +3989,8 @@
   "5b7dfaf95a5da994": "{title} {before} → {after} トークン",
   "9f53a68da14181e5": "作業内容を読み込めませんでした。クリックして再試行してください。",
   "2e5c8e3a72fe169b": "作業履歴を読み込んでいます",
+  "6334bb22108e8fd5": "Quiet run · {title}",
+  "267b00a52a3b15a2": "{count, plural, =1 {Quiet run} other {{count} quiet runs}}",
   "70267e0b78c1df51": "メッセージを送信して会話を始めましょう。",
   "fcb06624d70ce0f1": [
     {

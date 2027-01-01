@@ -3996,6 +3996,8 @@
   "5b7dfaf95a5da994": "{title} {before} → {after} token",
   "9f53a68da14181e5": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "2e5c8e3a72fe169b": "Läser in arbetshistorik",
+  "6334bb22108e8fd5": "Quiet run · {title}",
+  "267b00a52a3b15a2": "{count, plural, =1 {Quiet run} other {{count} quiet runs}}",
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
   "fcb06624d70ce0f1": [
     {

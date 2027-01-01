@@ -25,7 +25,7 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, RunId } from "@t3tools/contracts";
+import { MessageId, RunId, ScheduledTaskId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
@@ -5206,6 +5206,200 @@ describe("subagent continued by a later turn", () => {
       `turn-fold:${run2}`,
       "closing-2",
     ]);
+  });
+});
+
+describe("quiet bot runs", () => {
+  it("hides empty/NO_REPLY bot replies and folds consecutive quiet automation runs", () => {
+    const taskId = ScheduledTaskId.make("task:event-watch");
+    const loudRun = RunId.make("run:loud");
+    const quietEmptyRun = RunId.make("run:quiet-empty");
+    const quietTokenRun = RunId.make("run:quiet-token");
+    const userRun = RunId.make("run:user-prompt");
+    const time = (minute: number) => `2026-09-08T11:0${minute}:00.000Z`;
+    const timelineEntries: TimelineEntry[] = [
+      {
+        kind: "message",
+        id: "loud-prompt",
+        createdAt: time(0),
+        message: {
+          id: MessageId.make("loud-prompt"),
+          role: "user",
+          runId: loudRun,
+          scheduledTaskId: taskId,
+          text: "Check events.",
+          streaming: false,
+          createdAt: time(0),
+          updatedAt: time(0),
+        },
+      },
+      {
+        kind: "message",
+        id: "loud-reply",
+        createdAt: time(1),
+        message: {
+          id: MessageId.make("loud-reply"),
+          role: "assistant",
+          runId: loudRun,
+          text: "Verified main.",
+          streaming: false,
+          createdAt: time(1),
+          updatedAt: time(1),
+        },
+      },
+      {
+        kind: "message",
+        id: "quiet-prompt-1",
+        createdAt: time(2),
+        message: {
+          id: MessageId.make("quiet-prompt-1"),
+          role: "user",
+          runId: quietEmptyRun,
+          scheduledTaskId: taskId,
+          text: "Check events.",
+          streaming: false,
+          createdAt: time(2),
+          updatedAt: time(2),
+        },
+      },
+      {
+        kind: "work",
+        id: "quiet-work-1",
+        createdAt: time(2),
+        entry: {
+          id: "quiet-work-1",
+          runId: quietEmptyRun,
+          createdAt: time(2),
+          label: "Ran git status",
+          command: "git status",
+          tone: "tool",
+          toolLifecycleStatus: "completed",
+        },
+      },
+      {
+        kind: "message",
+        id: "quiet-reply-1",
+        createdAt: time(3),
+        message: {
+          id: MessageId.make("quiet-reply-1"),
+          role: "assistant",
+          runId: quietEmptyRun,
+          text: "",
+          streaming: false,
+          createdAt: time(3),
+          updatedAt: time(3),
+        },
+      },
+      {
+        kind: "message",
+        id: "quiet-prompt-2",
+        createdAt: time(4),
+        message: {
+          id: MessageId.make("quiet-prompt-2"),
+          role: "user",
+          runId: quietTokenRun,
+          scheduledTaskId: taskId,
+          text: "Check events.",
+          streaming: false,
+          createdAt: time(4),
+          updatedAt: time(4),
+        },
+      },
+      {
+        kind: "message",
+        id: "quiet-reply-2",
+        createdAt: time(5),
+        message: {
+          id: MessageId.make("quiet-reply-2"),
+          role: "assistant",
+          runId: quietTokenRun,
+          text: "NO_REPLY",
+          streaming: false,
+          createdAt: time(5),
+          updatedAt: time(5),
+        },
+      },
+      {
+        kind: "message",
+        id: "user-prompt",
+        createdAt: time(6),
+        message: {
+          id: MessageId.make("user-prompt"),
+          role: "user",
+          runId: userRun,
+          text: "Stay quiet if nothing changed.",
+          streaming: false,
+          createdAt: time(6),
+          updatedAt: time(6),
+        },
+      },
+      {
+        kind: "message",
+        id: "user-empty-reply",
+        createdAt: time(7),
+        message: {
+          id: MessageId.make("user-empty-reply"),
+          role: "assistant",
+          runId: userRun,
+          text: "",
+          streaming: false,
+          createdAt: time(7),
+          updatedAt: time(7),
+        },
+      },
+    ];
+
+    const collapsed = deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: null,
+      isBot: true,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(collapsed.map((row) => row.id)).toEqual([
+      "loud-prompt",
+      "loud-reply",
+      `quiet-runs:${quietEmptyRun}`,
+      "user-prompt",
+    ]);
+    expect(collapsed[2]).toMatchObject({
+      kind: "quiet-runs",
+      count: 2,
+      runIds: [quietEmptyRun, quietTokenRun],
+      expanded: false,
+    });
+
+    const expanded = deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: null,
+      isBot: true,
+      expandedQuietGroupIds: new Set([`quiet-runs:${quietEmptyRun}`]),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(expanded.map((row) => row.id)).toEqual([
+      "loud-prompt",
+      "loud-reply",
+      `quiet-runs:${quietEmptyRun}`,
+      "quiet-prompt-1",
+      `turn-fold:${quietEmptyRun}`,
+      "quiet-prompt-2",
+      "user-prompt",
+    ]);
+
+    const revealed = deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: null,
+      isBot: true,
+      revealedMessageId: MessageId.make("quiet-prompt-2"),
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(revealed.find((row) => row.kind === "quiet-runs")).toMatchObject({ expanded: true });
+    expect(revealed.map((row) => row.id)).toContain("quiet-prompt-2");
   });
 });
 

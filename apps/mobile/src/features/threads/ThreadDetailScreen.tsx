@@ -1577,6 +1577,7 @@ function ThreadDetailBody(
                   toolCallVisibility={toolCallVisibility}
                   environmentId={props.environmentId}
                   threadId={props.selectedThread.id}
+                  isBot={props.selectedThread.bot !== undefined}
                   detailRef={props.selectedThreadDetailRef}
                   workspaceRoot={props.threadCwd}
                   feed={props.selectedThreadFeed}
