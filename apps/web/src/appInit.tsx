@@ -178,7 +178,16 @@ function startDocumentTitle(router: AppRouter): void {
       threadTitle: thread?.title ?? null,
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
-          threadStatus: windowTitleThreadStatus(thread),
+          threadStatus: windowTitleThreadStatus(
+            thread === null
+              ? null
+              : {
+                  ...thread,
+                  isShellStale: appAtomRegistry.get(
+                    environmentShell.isStaleAtom(thread.environmentId),
+                  ),
+                },
+          ),
         },
       }),
       desktop: isElectron,
@@ -190,13 +199,22 @@ function startDocumentTitle(router: AppRouter): void {
   let unsubscribeOpenThread = () => {};
   const watchOpenThread = () => {
     unsubscribeOpenThread();
-    unsubscribeOpenThread =
-      openThreadRef === null
-        ? () => {}
-        : appAtomRegistry.subscribe(
-            environmentThreadShells.quietThreadShellAtom(openThreadRef),
-            write,
-          );
+    if (openThreadRef === null) {
+      unsubscribeOpenThread = () => {};
+      return;
+    }
+    const unsubThread = appAtomRegistry.subscribe(
+      environmentThreadShells.quietThreadShellAtom(openThreadRef),
+      write,
+    );
+    const unsubStale = appAtomRegistry.subscribe(
+      environmentShell.isStaleAtom(openThreadRef.environmentId),
+      write,
+    );
+    unsubscribeOpenThread = () => {
+      unsubThread();
+      unsubStale();
+    };
   };
   // The draft store changes on every keystroke; only a new open thread matters here.
   const updateOpenThread = () => {

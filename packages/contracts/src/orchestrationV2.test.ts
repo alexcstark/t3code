@@ -25,6 +25,7 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
+  ThreadBotSummary,
   withMessageSenderNote,
 } from "./orchestrationV2.ts";
 
@@ -542,11 +543,91 @@ describe("bot avatar indices", () => {
       deletedAt: null,
     };
     const decode = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+    const decodeBotSummary = Schema.decodeUnknownSync(ThreadBotSummary);
     expect(decode({ ...shell, botSummary: { avatar: 99, paused: false } }).botSummary?.avatar).toBe(
       99,
     );
-    expect(() => decode({ ...shell, botSummary: { avatar: -1, paused: false } })).toThrow();
-    expect(() => decode({ ...shell, botSummary: { avatar: 1.5, paused: false } })).toThrow();
+    expect(() => decodeBotSummary({ avatar: -1, paused: false })).toThrow();
+    expect(() => decodeBotSummary({ avatar: 1.5, paused: false })).toThrow();
+  });
+
+  it("drops unreadable future optional metadata on thread shells instead of failing shell sync", () => {
+    const shell = {
+      id: "thread-future-meta",
+      projectId: "project-test",
+      title: "Thread",
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: {
+        rootThreadId: "thread-future-meta",
+        parentThreadId: null,
+        relationshipToParent: null,
+      },
+      forkedFrom: null,
+      createdBy: "user",
+      creationSource: "web",
+      latestRunId: null,
+      activeRunId: null,
+      status: "idle",
+      pendingRuntimeRequest: null,
+      latestVisibleMessage: null,
+      latestUserMessageAt: null,
+      hasActionableProposedPlan: false,
+      itemCount: 0,
+      visibleItemCount: 0,
+      createdAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+    };
+    const decodeHttp = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+    const decodeRpc = Schema.decodeUnknownSync(
+      Schema.toCodecJson(OrchestrationV2RpcSchemas.subscribeShell.output),
+    );
+    const futureShell = {
+      ...shell,
+      botSummary: { avatar: "not-a-number", paused: false },
+      goal: { objective: "Ship it", status: "future_goal_status" },
+      lastErrorClass: "future_error_class",
+      group: "x".repeat(200),
+      limitRecovery: { runId: 123, resetAt: 456 },
+      historyOrigin: "v3_import",
+      delegatedFrom: { environmentId: 123 },
+      workflowRun: { environmentId: 123 },
+      linkOrigin: { sessionId: "" },
+    };
+
+    const httpDecoded = decodeHttp(futureShell);
+    expect(httpDecoded.id).toBe("thread-future-meta");
+    expect(httpDecoded.botSummary).toBeUndefined();
+    expect(httpDecoded.goal).toBeUndefined();
+    expect(httpDecoded.lastErrorClass).toBeUndefined();
+    expect(httpDecoded.group).toBeUndefined();
+    expect(httpDecoded.limitRecovery).toBeUndefined();
+    expect(httpDecoded.historyOrigin).toBeUndefined();
+    expect(httpDecoded.delegatedFrom).toBeUndefined();
+    expect(httpDecoded.workflowRun).toBeUndefined();
+    expect(httpDecoded.linkOrigin).toBeUndefined();
+
+    const rpcDecoded = decodeRpc({
+      kind: "thread.updated",
+      sequence: 1,
+      location: "active",
+      thread: futureShell,
+    });
+    expect(rpcDecoded.kind).toBe("thread.updated");
+    if (rpcDecoded.kind === "thread.updated") {
+      expect(rpcDecoded.thread.id).toBe("thread-future-meta");
+      expect(rpcDecoded.thread.botSummary).toBeUndefined();
+      expect(rpcDecoded.thread.goal).toBeUndefined();
+    }
   });
 });
 

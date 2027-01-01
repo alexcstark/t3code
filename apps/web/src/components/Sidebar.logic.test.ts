@@ -14,6 +14,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   hasUnseenCompletion,
+  isStaleSuppressedLiveStatus,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
@@ -370,6 +371,93 @@ describe("resolveSidebarRowStatus", () => {
     expect(hasUnseenCompletion(opened)).toBe(false);
     // A runtime failure without a failed run has no date, so a visit cannot settle it.
     expect(resolveSidebarRowStatus({ ...opened, latestRun: null })).toBe("failed");
+  });
+
+  it("suppresses live working, preparing, and waiting statuses when the environment shell is stale", () => {
+    const running = {
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      interactionMode: "default" as const,
+      hasActionableProposedPlan: false,
+      runtime: {
+        ...failedRuntime,
+        status: "running" as const,
+        lastError: null,
+      },
+      latestRun: { ...makeLatestRun(), status: "running" as const, completedAt: null },
+      lastVisitedAt: undefined,
+    };
+    const preparing = {
+      ...running,
+      runtime: { ...running.runtime, status: "preparing" as const },
+      latestRun: { ...running.latestRun, status: "preparing" as const },
+    };
+    const waiting = {
+      ...running,
+      runtime: { ...running.runtime, status: "idle" as const },
+      latestRun: { ...running.latestRun, status: "completed" as const },
+    };
+
+    expect(resolveSidebarRowStatus({ ...running, isShellStale: false })).toBe("working");
+    expect(resolveSidebarRowStatus({ ...running, isShellStale: true })).toBe("ready");
+    expect(resolveSidebarRowStatus({ ...preparing, isShellStale: true })).toBe("ready");
+    expect(resolveSidebarRowStatus({ ...waiting, isShellStale: true })).toBe("ready");
+    expect(resolveSidebarFolderDot([{ ...running, isShellStale: false }])).toBe("working");
+    expect(resolveSidebarFolderDot([{ ...running, isShellStale: true }])).toBeNull();
+    expect(resolveWindowTitleThreadStatus({ ...running, isShellStale: false })).toBe("Working");
+    expect(resolveWindowTitleThreadStatus({ ...running, isShellStale: true })).toBeNull();
+    expect(
+      resolveWindowTitleThreadStatus({
+        ...running,
+        blockedOnThreadWait: true,
+        isShellStale: true,
+      }),
+    ).toBeNull();
+    expect(resolveThreadStatusPill({ thread: { ...running, isShellStale: false } })?.label).toBe(
+      "Working",
+    );
+    expect(resolveThreadStatusPill({ thread: { ...running, isShellStale: true } })).toBeNull();
+    expect(resolveThreadStatusPill({ thread: { ...preparing, isShellStale: true } })).toBeNull();
+    expect(
+      resolveThreadStatusPill({
+        thread: { ...running, blockedOnThreadWait: true, isShellStale: true },
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...failed,
+          lastVisitedAt: undefined,
+          isShellStale: true,
+        },
+      })?.label,
+    ).toBe("Failed");
+
+    // A stale thread parked on background work has a completed run with completedAt > lastVisitedAt,
+    // so going stale must suppress Done/Completed/unread rather than falsely claiming it finished.
+    const staleWaitingWithCompletedRun = {
+      ...waiting,
+      latestRun: {
+        ...makeLatestRun(),
+        status: "completed" as const,
+        completedAt: "2026-03-09T10:05:00.000Z",
+      },
+      pendingBackgroundTasks: [
+        {
+          taskId: "bg-1",
+          description: "Watch build",
+          kind: "monitor" as const,
+          awaited: true as const,
+        },
+      ],
+      lastVisitedAt: "2026-03-09T10:00:00.000Z",
+      isShellStale: true,
+    };
+    expect(hasUnseenCompletion(staleWaitingWithCompletedRun)).toBe(true);
+    expect(isStaleSuppressedLiveStatus(staleWaitingWithCompletedRun)).toBe(true);
+    expect(resolveSidebarFolderDot([staleWaitingWithCompletedRun])).toBeNull();
+    expect(resolveThreadStatusPill({ thread: staleWaitingWithCompletedRun })).toBeNull();
+    expect(hasUnseenCompletion(running)).toBe(false);
   });
 
   it("does not show a stopped run as an unseen completion", () => {

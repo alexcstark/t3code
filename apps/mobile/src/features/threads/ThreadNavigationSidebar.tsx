@@ -16,6 +16,7 @@ import { collectThreadGroupNames } from "@t3tools/client-runtime/state/thread-so
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
+import { staleShellEnvironmentIdsAtom } from "../../state/shell";
 import { useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
@@ -285,6 +286,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const staleEnvironmentIds = useAtomValue(staleShellEnvironmentIdsAtom);
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -299,6 +301,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    staleEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,

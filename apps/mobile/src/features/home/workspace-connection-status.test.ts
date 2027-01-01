@@ -78,4 +78,17 @@ describe("workspace connection status", () => {
       showsProgress: true,
     });
   });
+
+  it("shows a shell sync error even when the environment transport is connected", () => {
+    const state = workspaceState({
+      hasReadyEnvironment: true,
+      hasSyncingConnectedEnvironment: false,
+      shellSnapshotError: "Could not synchronize environment data.",
+    });
+
+    expect(workspaceConnectionStatusPresentation(state)).toEqual({
+      label: "Could not synchronize environment data.",
+      showsProgress: false,
+    });
+  });
 });

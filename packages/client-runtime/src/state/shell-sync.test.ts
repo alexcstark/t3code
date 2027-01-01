@@ -32,7 +32,12 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { type EnvironmentShellState, makeEnvironmentShellState } from "./shell.ts";
+import {
+  createEnvironmentShellReloadRegistry,
+  type EnvironmentShellState,
+  isEnvironmentShellStale,
+  makeEnvironmentShellState,
+} from "./shell.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
@@ -1277,6 +1282,7 @@ describe("environment shell cold start", () => {
     const httpLoads = yield* Ref.make(0);
     const loadOptions = yield* Queue.unbounded<ShellSnapshotLoader.ShellSnapshotOptions>();
     const releases = yield* Queue.unbounded<void>();
+    const manualReloads = yield* Queue.unbounded<void>();
     const scope = yield* Effect.scope;
     const holdLoad =
       early?.holdLoads === "uninterruptible"
@@ -1303,9 +1309,10 @@ describe("environment shell cold start", () => {
     const prepared = yield* SubscriptionRef.make(
       Option.some(early === undefined ? PREPARED : { ...PREPARED, descriptor: FAMILY_DESCRIPTOR }),
     );
+    const supervisorState = yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE);
     const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
       target: TARGET,
-      state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+      state: supervisorState,
       session: activeSession,
       prepared,
       connect: Effect.void,
@@ -1350,7 +1357,9 @@ describe("environment shell cold start", () => {
           ),
         ),
     });
-    const shellState = yield* makeEnvironmentShellState().pipe(
+    const shellState = yield* makeEnvironmentShellState({
+      reloadRequests: Stream.fromQueue(manualReloads),
+    }).pipe(
       Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       Effect.provideService(Persistence.EnvironmentCacheStore, cache),
       Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
@@ -1368,6 +1377,8 @@ describe("environment shell cold start", () => {
       httpLoads,
       loadOptions,
       releaseLoads: Queue.offer(releases, undefined),
+      retrySync: Queue.offer(manualReloads, undefined),
+      supervisorState,
       nextConnection,
       // A connection attempt that ended, then the next one.
       prepareAgain: SubscriptionRef.set(prepared, Option.none()).pipe(
@@ -1730,11 +1741,102 @@ describe("environment shell cold start", () => {
       ]);
       expect((yield* liveRow(CACHED_SEQUENCE + 2, "running")).error).toEqual(Option.none());
 
-      // Without a reconnect or wakeup, the stream resubscribes once the backoff passes.
+      // Without a reconnect or wakeup, the stream resubscribes once the backoff passes,
+      // keeping the error visible until the retry actually succeeds.
       yield* failWithDefect(resumed.events);
       yield* TestClock.adjust("250 millis");
       const retried = yield* Queue.take(h.subscriptions);
       expect(retried.input).toMatchObject({ afterSequence: CACHED_SEQUENCE + 2 });
+      const retryingState = yield* SubscriptionRef.get(h.shellState);
+      expect(retryingState.error).toEqual(Option.some("Could not synchronize environment data."));
+      expect(isEnvironmentShellStale(retryingState)).toBe(true);
+
+      // An explicit shell retry on a connected session immediately starts a new subscription
+      // without waiting for the defect backoff to expire.
+      yield* failWithDefect(retried.events);
+      yield* h.retrySync;
+      const manualRetry = yield* Queue.take(h.subscriptions);
+      expect(manualRetry.input).toMatchObject({ afterSequence: CACHED_SEQUENCE + 2 });
+    }),
+  );
+
+  it.effect("stays stale across disconnected -> connecting -> backoff until live again", () =>
+    Effect.gen(function* () {
+      const h = yield* makeColdStart(RECENT_ORIGIN);
+
+      // Cold cached rows start stale until the first live sync finishes.
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(true);
+
+      const first = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(first.events, { kind: "synchronized" });
+      yield* h.liveAt(CACHED_SEQUENCE);
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(false);
+
+      // Disconnect marks cached rows stale.
+      yield* SubscriptionRef.set(h.supervisorState, {
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "backoff" as const,
+        desired: true,
+        attempt: 1,
+      });
+      yield* SubscriptionRef.changes(h.shellState).pipe(
+        Stream.filter((state) => state.status === "cached"),
+        Stream.runHead,
+      );
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(true);
+
+      // Each reconnect attempt transitions status to synchronizing, but staleness must not flicker off.
+      yield* SubscriptionRef.set(h.supervisorState, {
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "connecting" as const,
+        desired: true,
+        attempt: 2,
+      });
+      yield* SubscriptionRef.changes(h.shellState).pipe(
+        Stream.filter((state) => state.status === "synchronizing"),
+        Stream.runHead,
+      );
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(true);
+
+      // Falling back to backoff stays stale.
+      yield* SubscriptionRef.set(h.supervisorState, {
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: "backoff" as const,
+        desired: true,
+        attempt: 2,
+      });
+      yield* SubscriptionRef.changes(h.shellState).pipe(
+        Stream.filter((state) => state.status === "cached"),
+        Stream.runHead,
+      );
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(true);
+
+      // Only reaching live clears staleness.
+      yield* h.reconnect;
+      const resumed = yield* Queue.take(h.subscriptions);
+      yield* Queue.offer(resumed.events, { kind: "synchronized" });
+      yield* h.liveAt(CACHED_SEQUENCE);
+      expect(isEnvironmentShellStale(yield* SubscriptionRef.get(h.shellState))).toBe(false);
+    }),
+  );
+
+  it.effect("reload registry delivers signals and cleans up listeners when streams close", () =>
+    Effect.gen(function* () {
+      const reloads = createEnvironmentShellReloadRegistry();
+      const envId = TARGET.environmentId;
+      expect(reloads.listenerCount(envId)).toBe(0);
+
+      for (let i = 0; i < 3; i++) {
+        const fiber = yield* reloads
+          .stream(envId)
+          .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild);
+        yield* Effect.yieldNow;
+        expect(reloads.listenerCount(envId)).toBe(1);
+        reloads.trigger(envId);
+        const items = yield* Fiber.join(fiber);
+        expect(items).toHaveLength(1);
+        expect(reloads.listenerCount(envId)).toBe(0);
+      }
     }),
   );
 

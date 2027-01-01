@@ -54,6 +54,7 @@ export function useThreadListV2(input: {
   readonly searchMatches: ReadonlyMap<string, unknown>;
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly staleEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
@@ -228,6 +229,9 @@ export function useThreadListV2(input: {
         settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow: `${input.now.slice(0, 16)}:00.000Z`,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+        ...(input.staleEnvironmentIds === undefined
+          ? {}
+          : { staleEnvironmentIds: input.staleEnvironmentIds }),
         queuedThreadKeys: input.queuedThreadKeys,
         moveAvailability,
         shelfPreferencesLoading: !input.shelfPreferencesLoaded,
@@ -242,6 +246,7 @@ export function useThreadListV2(input: {
       input.settledShelfExpanded,
       input.now,
       input.snoozeEnvironmentIds,
+      input.staleEnvironmentIds,
       input.queuedThreadKeys,
       moveAvailability,
       input.shelfPreferencesLoaded,

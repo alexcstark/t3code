@@ -3,6 +3,7 @@ import {
   createEnvironmentShellAtoms,
   createEnvironmentShellSummaryAtom,
   createEnvironmentSnapshotAtom,
+  createStaleShellEnvironmentIdsAtom,
   EMPTY_SHELL_STATE,
   type EnvironmentShellState,
 } from "@t3tools/client-runtime/state/shell";
@@ -22,11 +23,25 @@ export const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
 });
 
 const EMPTY_ENVIRONMENT_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE);
+const NO_SHELL_STALE_ATOM = Atom.make(false);
 
 const shellStatus = (state: EnvironmentShellState) => state.status;
 const shellHasError = (state: EnvironmentShellState) => Option.isSome(state.error);
 // The empty placeholder stands until the environment has read its cached shell.
 const shellCacheRead = (state: EnvironmentShellState) => state !== EMPTY_SHELL_STATE;
+
+export function useEnvironmentShellStale(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null ? NO_SHELL_STALE_ATOM : environmentShell.isStaleAtom(environmentId),
+  );
+}
+
+/** Environments whose shell holds stale cached rows or is failing to sync. */
+export const staleShellEnvironmentIdsAtom = createStaleShellEnvironmentIdsAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  isStaleAtom: environmentShell.isStaleAtom,
+  label: "mobile-stale-shell-environment-ids",
+});
 
 const shellCacheReadAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => shellCacheRead(get(environmentShell.stateValueAtom(environmentId)))),

@@ -243,7 +243,10 @@ export function flattenVisibleBots(
  * Rolls up descendant attention states for a collapsed lead bot row.
  * Precedence: needs-you > failed > working > unread > idle.
  */
-export function summarizeSubtreeStatus(children: readonly BotTreeNode[]): BotSubtreeStatusSummary {
+export function summarizeSubtreeStatus(
+  children: readonly BotTreeNode[],
+  staleEnvironmentIds?: ReadonlySet<EnvironmentId>,
+): BotSubtreeStatusSummary {
   let totalCount = 0;
   let needsYouCount = 0;
   let failedCount = 0;
@@ -254,10 +257,12 @@ export function summarizeSubtreeStatus(children: readonly BotTreeNode[]): BotSub
     for (const node of nodes) {
       totalCount += 1;
       const { thread } = node;
+      const working = isThreadWorking(thread);
+      const stale = staleEnvironmentIds?.has(thread.environmentId) === true;
       if (botNeedsYou(thread)) {
         needsYouCount += 1;
-      } else if (isThreadWorking(thread)) {
-        workingCount += 1;
+      } else if (working) {
+        if (!stale) workingCount += 1;
       } else if (!thread.bot?.paused) {
         if (thread.latestRun?.status === "failed") {
           failedCount += 1;

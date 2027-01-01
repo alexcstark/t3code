@@ -1039,11 +1039,23 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   return "ready";
 }
 
+/** True when staleness hid a live status (preparing/working/waiting), so callers must not fall through to Done/Unread. */
+export function isStaleSuppressedLiveStatus(
+  thread: SidebarThreadStatusInput & { readonly isShellStale?: boolean },
+): boolean {
+  if (thread.isShellStale !== true) return false;
+  const status = resolveSidebarThreadStatus(thread);
+  return status === "preparing" || status === "working" || status === "waiting";
+}
+
 /** Sidebar row status: a failure the user has already opened settles to ready, like Done. */
 export function resolveSidebarRowStatus(
-  thread: ThreadStatusInput & SidebarThreadStatusInput,
+  thread: ThreadStatusInput & SidebarThreadStatusInput & { readonly isShellStale?: boolean },
 ): SidebarThreadStatus {
   const status = resolveSidebarThreadStatus(thread);
+  if (isStaleSuppressedLiveStatus(thread)) {
+    return "ready";
+  }
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
@@ -1051,7 +1063,7 @@ export function resolveSidebarRowStatus(
 
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
-  thread: SidebarThreadStatusInput,
+  thread: SidebarThreadStatusInput & { readonly isShellStale?: boolean },
   resolve: MessageResolver = m,
 ): string | null {
   // A guest waiting doesn't hide that the agent is still working.
@@ -1062,10 +1074,12 @@ export function resolveWindowTitleThreadStatus(
       return resolve(THREAD_STATUS_TEXT.input);
     case "preparing":
     case "working":
-      return resolve(THREAD_STATUS_TEXT.working);
+      return thread.isShellStale === true ? null : resolve(THREAD_STATUS_TEXT.working);
     case "waiting":
       // Waiting on a child thread is still this turn, so it must not read as finished.
-      return thread.runtime?.status === "running" ? resolve(THREAD_STATUS_TEXT.working) : null;
+      return thread.isShellStale !== true && thread.runtime?.status === "running"
+        ? resolve(THREAD_STATUS_TEXT.working)
+        : null;
     default:
       return null;
   }
@@ -1076,7 +1090,9 @@ export function resolveWindowTitleThreadStatus(
  * hidden threads. Waiting threads stay quiet, like their rows.
  */
 export function resolveSidebarFolderDot(
-  threads: ReadonlyArray<ThreadStatusInput & SidebarThreadStatusInput>,
+  threads: ReadonlyArray<
+    ThreadStatusInput & SidebarThreadStatusInput & { readonly isShellStale?: boolean }
+  >,
 ): "attention" | "failed" | "unread" | "working" | null {
   const statuses = new Set(threads.map(resolveSidebarRowStatus));
   if (
@@ -1090,7 +1106,10 @@ export function resolveSidebarFolderDot(
   if (statuses.has("failed")) return "failed";
   // Rows show Done only for ready threads, so the dot follows the same rule.
   const hasUnread = threads.some(
-    (thread) => resolveSidebarRowStatus(thread) === "ready" && hasUnseenCompletion(thread),
+    (thread) =>
+      !isStaleSuppressedLiveStatus(thread) &&
+      resolveSidebarRowStatus(thread) === "ready" &&
+      hasUnseenCompletion(thread),
   );
   if (hasUnread) return "unread";
   if (statuses.has("working") || statuses.has("preparing")) return "working";
@@ -1277,9 +1296,10 @@ export function resolveWorkingStartedAt(
 }
 
 export function resolveThreadStatusPill(input: {
-  thread: ThreadStatusInput;
+  thread: ThreadStatusInput & { readonly isShellStale?: boolean };
 }): ThreadStatusPill | null {
   const { thread } = input;
+  const isShellStale = thread.isShellStale === true;
 
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return {
@@ -1309,8 +1329,9 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (
-    (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
-    thread.runtime?.status === "waiting"
+    !isShellStale &&
+    ((thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
+      thread.runtime?.status === "waiting")
   ) {
     return {
       label: msg("Working"),
@@ -1321,9 +1342,10 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (
-    thread.runtime?.status === "preparing" ||
-    thread.runtime?.status === "starting" ||
-    thread.runtime?.status === "queued"
+    !isShellStale &&
+    (thread.runtime?.status === "preparing" ||
+      thread.runtime?.status === "starting" ||
+      thread.runtime?.status === "queued")
   ) {
     return {
       label: msg("Connecting"),
@@ -1339,7 +1361,8 @@ export function resolveThreadStatusPill(input: {
     dotClass: "bg-sidebar-muted-foreground",
     pulse: false,
   };
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
+  if (!isShellStale && thread.runtime?.status === "running" && thread.blockedOnThreadWait === true)
+    return waiting;
 
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {
@@ -1351,9 +1374,21 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  const suppressedLive =
+    isShellStale &&
+    ((thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
+      thread.runtime?.status === "waiting" ||
+      thread.runtime?.status === "preparing" ||
+      thread.runtime?.status === "starting" ||
+      thread.runtime?.status === "queued" ||
+      (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) ||
+      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []));
+
+  if (!isShellStale && backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []))
+    return waiting;
 
   const hasPlanReadyPrompt =
+    !suppressedLive &&
     !thread.hasPendingUserInput &&
     thread.interactionMode === "plan" &&
     isLatestRunSettled(thread.latestRun, thread.runtime) &&
@@ -1367,7 +1402,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (hasUnseenCompletion(thread)) {
+  if (!suppressedLive && hasUnseenCompletion(thread)) {
     return {
       label: msg("Completed"),
       colorClass: "text-emerald-600 dark:text-emerald-300/90",

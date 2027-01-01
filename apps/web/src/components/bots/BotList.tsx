@@ -2,6 +2,7 @@ import { useBotModel } from "./useBotModel";
 import { useEnvironment } from "~/state/environments";
 import { useBotResult } from "./useBotResult";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type {
   EnvironmentProject,
@@ -34,6 +35,7 @@ import {
   DialogDescription,
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { staleShellEnvironmentIdsAtom, useEnvironmentShellStale } from "../../state/shell";
 import { BotAvatar, BotFields } from "./BotAvatar";
 import {
   botNeedsYou,
@@ -54,6 +56,8 @@ interface Navigation {
 
 export function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
   const gt = useGT();
+  const isShellStale = useEnvironmentShellStale(thread.environmentId);
+  const working = isThreadWorking(thread);
   if (botNeedsYou(thread))
     return (
       <span className="flex items-center gap-1.5 text-warning-foreground">
@@ -61,7 +65,7 @@ export function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
         {gt("Needs you")}
       </span>
     );
-  if (isThreadWorking(thread))
+  if (!isShellStale && working)
     return (
       <span className="flex items-center gap-1 text-info-foreground">
         <CircleDashed size={13} />
@@ -71,7 +75,8 @@ export function BotStatus({ thread }: { thread: EnvironmentThreadShell }) {
   if (thread.bot?.paused) return gt("Paused");
   if (thread.latestRun?.status === "failed")
     return <span className="text-destructive">{gt("Failed")}</span>;
-  if (hasUnseenCompletion(thread))
+  // Do not turn a stale Working/background-waiting bot into Unread.
+  if (!(isShellStale && working) && hasUnseenCompletion(thread))
     return <span className="size-2 rounded-full bg-primary" role="img" aria-label={gt("Unread")} />;
   return gt("Idle");
 }
@@ -117,7 +122,9 @@ function BotTreeRow({
   const isExpanded = expandedById[key] === true;
   const visibleChildren = visibleBotChildren(node, expandedById, activeKey);
   const childrenListId = `bot-sub-bots-${key}`;
-  const subtreeSummary = hasChildren && !isExpanded ? summarizeSubtreeStatus(node.children) : null;
+  const staleEnvironmentIds = useAtomValue(staleShellEnvironmentIdsAtom);
+  const subtreeSummary =
+    hasChildren && !isExpanded ? summarizeSubtreeStatus(node.children, staleEnvironmentIds) : null;
   const dotClass = subtreeSummary ? attentionDotClass(subtreeSummary.highest) : null;
   const toggleLabel = isExpanded
     ? gt("Hide sub-bots of {name}", { name: thread.title })
