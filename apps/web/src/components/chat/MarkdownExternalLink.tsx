@@ -19,6 +19,8 @@ function sourceControlHostIcon(host: string): ReactNode {
   return <Icon className={MARKDOWN_LINK_FAVICON_CLASS_NAME} />;
 }
 
+export const MARKDOWN_LINK_ICON_CLASS_NAME = MARKDOWN_LINK_FAVICON_CLASS_NAME;
+
 const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: string }) {
   const [failedHost, setFailedHost] = useState<string | null>(null);
   const brandIcon = sourceControlHostIcon(host);
@@ -66,21 +68,43 @@ function breakableExternalLinkText(text: string): ReactNode[] {
   );
 }
 
+function MarkdownLinkLeading({
+  host,
+  icon,
+  srLabel,
+}: {
+  host: string;
+  icon?: ReactNode | undefined;
+  srLabel?: string | undefined;
+}) {
+  return (
+    <>
+      {srLabel ? <span className="sr-only">{srLabel} </span> : null}
+      {icon ?? <MarkdownLinkFavicon host={host} />}
+    </>
+  );
+}
+
 export function MarkdownExternalLinkContent({
   host,
   plainText,
   children,
+  icon,
+  srLabel,
 }: {
   host: string;
   plainText: string | null;
   children: ReactNode;
+  icon?: ReactNode | undefined;
+  srLabel?: string | undefined;
 }) {
+  const leading = <MarkdownLinkLeading host={host} icon={icon} srLabel={srLabel} />;
   if (plainText) {
     const leadingLength = leadingExternalLinkTextLength(plainText);
     return (
       <>
         <span className="whitespace-nowrap">
-          <MarkdownLinkFavicon host={host} />
+          {leading}
           {plainText.slice(0, leadingLength)}
         </span>
         {breakableExternalLinkText(plainText.slice(leadingLength))}
@@ -96,7 +120,7 @@ export function MarkdownExternalLinkContent({
     return (
       <>
         <span className="whitespace-nowrap">
-          <MarkdownLinkFavicon host={host} />
+          {leading}
           {firstChild.slice(0, leadingLength)}
         </span>
         {breakableExternalLinkText(firstChild.slice(leadingLength))}
@@ -108,7 +132,7 @@ export function MarkdownExternalLinkContent({
   return (
     <>
       <span className="[overflow-wrap:anywhere]">
-        <MarkdownLinkFavicon host={host} />
+        {leading}
         {firstChild}
       </span>
       {childNodes.slice(1)}

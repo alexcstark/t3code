@@ -23,6 +23,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { cn } from "../../lib/cn";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
+import { MarkdownLinkEnvironmentProvider } from "../../native/MarkdownLinkEnvironment";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -107,17 +108,19 @@ function QuestionText(props: {
     });
   };
   return (
-    <SelectableMarkdownText
-      markdown={markdown}
-      textStyle={styles.nativeTextStyle}
-      writingDirection={markdownProseDirection(markdown)}
-      // Android's renderer aligns relative to each paragraph's direction.
-      textAlign={
-        Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
-      }
-      onLinkPress={openLink}
-      preserveSoftBreaks={props.preserveSoftBreaks}
-    />
+    <MarkdownLinkEnvironmentProvider environmentId={props.environmentId}>
+      <SelectableMarkdownText
+        markdown={markdown}
+        textStyle={styles.nativeTextStyle}
+        writingDirection={markdownProseDirection(markdown)}
+        // Android's renderer aligns relative to each paragraph's direction.
+        textAlign={
+          Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
+        }
+        onLinkPress={openLink}
+        preserveSoftBreaks={props.preserveSoftBreaks}
+      />
+    </MarkdownLinkEnvironmentProvider>
   );
 }
 

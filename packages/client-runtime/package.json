@@ -655,6 +655,10 @@
       "types": "./src/issueLinks.ts",
       "default": "./src/issueLinks.ts"
     },
+    "./hosted-work-item-links": {
+      "types": "./src/hostedWorkItemLinks.ts",
+      "default": "./src/hostedWorkItemLinks.ts"
+    },
     "./issue-selection": {
       "types": "./src/issueSelection.ts",
       "default": "./src/issueSelection.ts"

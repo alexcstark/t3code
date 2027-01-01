@@ -378,6 +378,27 @@ describe("ChatMarkdown favicon privacy", () => {
   });
 });
 
+describe("ChatMarkdown hosted work item links", () => {
+  it("marks a pull request and an issue with different glyphs", async () => {
+    setup();
+    await using screen = await render(
+      <ChatMarkdown
+        cwd="/tmp/project"
+        text={
+          "[#12](https://github.com/acme/web/pull/12) and [#13](https://gitlab.com/acme/web/-/issues/13)"
+        }
+      />,
+    );
+    const [pullRequest, issue] = [...screen.container.querySelectorAll("a")];
+    expect(pullRequest?.querySelector("[data-hosted-work-item='change-request']")).not.toBeNull();
+    expect(issue?.querySelector("[data-hosted-work-item='issue']")).not.toBeNull();
+    expect(pullRequest?.textContent).toContain("Pull request");
+    expect(issue?.textContent).toContain("Issue");
+    expect(pullRequest?.querySelector("svg.lucide-git-pull-request-arrow")).not.toBeNull();
+    expect(issue?.querySelector("svg.lucide-circle-dot")).not.toBeNull();
+  });
+});
+
 describe("ChatMarkdown external link labels", () => {
   it("keeps a leading emoji whole", async () => {
     setup();

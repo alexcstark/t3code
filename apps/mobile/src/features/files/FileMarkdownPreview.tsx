@@ -34,6 +34,7 @@ import {
 import { AppText as Text } from "../../components/ui/AppText";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { MarkdownLinkEnvironmentProvider } from "../../native/MarkdownLinkEnvironment";
 import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
@@ -276,29 +277,31 @@ export function FileMarkdownPreview(props: {
     );
   }
   return (
-    <View className="flex-1 bg-sheet">
-      <LegendList
-        renderScrollComponent={NativeScrollView}
-        contentInsetAdjustmentBehavior="automatic"
-        refreshControl={refreshControl}
-        data={chunks}
-        keyExtractor={(_chunk, index) => String(index)}
-        estimatedItemSize={
-          (styles.nativeTextStyle.lineHeight *
-            chunks.reduce((lines, chunk) => lines + chunk.lines, 0)) /
-          chunks.length
-        }
-        recycleItems={false}
-        contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 18 }}
-        ItemSeparatorComponent={ChunkSeparator}
-        renderItem={({ item }) => (
-          <View className="mx-auto w-full max-w-[760px]">
-            {renderMarkdown(withMarkdownDefinitions(item.text, definitions))}
-          </View>
-        )}
-      />
-      {modals}
-    </View>
+    <MarkdownLinkEnvironmentProvider environmentId={props.environmentId}>
+      <View className="flex-1 bg-sheet">
+        <LegendList
+          renderScrollComponent={NativeScrollView}
+          contentInsetAdjustmentBehavior="automatic"
+          refreshControl={refreshControl}
+          data={chunks}
+          keyExtractor={(_chunk, index) => String(index)}
+          estimatedItemSize={
+            (styles.nativeTextStyle.lineHeight *
+              chunks.reduce((lines, chunk) => lines + chunk.lines, 0)) /
+            chunks.length
+          }
+          recycleItems={false}
+          contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 18 }}
+          ItemSeparatorComponent={ChunkSeparator}
+          renderItem={({ item }) => (
+            <View className="mx-auto w-full max-w-[760px]">
+              {renderMarkdown(withMarkdownDefinitions(item.text, definitions))}
+            </View>
+          )}
+        />
+        {modals}
+      </View>
+    </MarkdownLinkEnvironmentProvider>
   );
 }
 
