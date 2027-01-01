@@ -24,6 +24,7 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import { nativePullRequestMarkdown } from "./pullRequestAutolinks";
 
+import { MarkdownLinkEnvironmentProvider } from "../../native/MarkdownLinkEnvironment";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
@@ -74,7 +75,9 @@ export function PullRequestMarkdownRepository(props: {
       <GithubEmojiContext value={provider === "github"}>
         <LineBreaksContext value={lineBreaks}>
           <ChangeRequestUrlContext value={url ?? null}>
-            <PullRequestMediaContext value={media}>{props.children}</PullRequestMediaContext>
+            <MarkdownLinkEnvironmentProvider environmentId={target.environmentId}>
+              <PullRequestMediaContext value={media}>{props.children}</PullRequestMediaContext>
+            </MarkdownLinkEnvironmentProvider>
           </ChangeRequestUrlContext>
         </LineBreaksContext>
       </GithubEmojiContext>

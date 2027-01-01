@@ -175,6 +175,7 @@ import {
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { resolvePullRequestPreviewTarget } from "@t3tools/client-runtime/change-request-links";
+import { classifyHostedWorkItemUrl } from "@t3tools/client-runtime/hosted-work-item-links";
 import {
   mayContainStandaloneIssueLink,
   resolveIssueLinkTarget,
@@ -220,6 +221,7 @@ import {
   markdownImageCopy,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
+import { MarkdownHostedWorkItemLinkContent } from "./chat/MarkdownHostedWorkItemLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
@@ -1514,7 +1516,21 @@ const CHAT_MARKDOWN_COMPONENTS = {
             });
           }}
         >
-          {faviconHost && hasText && !isPullRequestAutolink ? (
+          {href && hasText && classifyHostedWorkItemUrl(href) !== null ? (
+            <MarkdownHostedWorkItemLinkContent
+              href={href}
+              host={faviconHost ?? ""}
+              plainText={plainHastText(node)}
+              environmentId={environmentId}
+              projects={projects}
+              issueProjects={issueProjects}
+              issueTrackers={issueTrackers}
+              pullRequestsEnabled={pullRequestsEnabled}
+              issuesEnabled={issuesEnabled}
+            >
+              {linkChildren}
+            </MarkdownHostedWorkItemLinkContent>
+          ) : faviconHost && hasText && !isPullRequestAutolink ? (
             <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
               {linkChildren}
             </MarkdownExternalLinkContent>
