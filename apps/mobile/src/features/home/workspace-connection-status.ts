@@ -1,3 +1,4 @@
+import { shellErrorText } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -11,6 +12,7 @@ export interface WorkspaceConnectionStatusPresentation {
 
 function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
   if (state.networkStatus === "offline") return true;
+  if (state.shellSnapshotError !== null) return true;
   if (state.hasReadyEnvironment) return state.hasSyncingConnectedEnvironment;
   return (
     state.connectionError !== null ||
@@ -22,6 +24,7 @@ function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
 
 function workspaceConnectionStatusLabel(state: WorkspaceState, resolve: MessageResolver): string {
   if (state.networkStatus === "offline") return resolve(msg("You are offline"));
+  if (state.shellSnapshotError !== null) return shellErrorText(state.shellSnapshotError, resolve);
   if (state.hasReadyEnvironment && state.hasSyncingConnectedEnvironment) {
     return state.hasLoadedShellSnapshot
       ? resolve(msg("Syncing threads..."))
@@ -61,6 +64,7 @@ export function workspaceConnectionStatusPresentation(
     label: workspaceConnectionStatusLabel(state, resolve),
     showsProgress:
       state.networkStatus !== "offline" &&
+      state.shellSnapshotError === null &&
       (state.hasReadyEnvironment || state.connectionError === null) &&
       (state.connectingEnvironments.length > 0 || state.hasPendingShellSnapshot),
   };

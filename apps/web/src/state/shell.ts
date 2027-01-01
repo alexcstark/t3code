@@ -6,6 +6,7 @@ import {
   createEnvironmentShellAtoms,
   createEnvironmentSnapshotAtom,
   createShellEnvironmentAtoms,
+  createStaleShellEnvironmentIdsAtom,
   type EnvironmentShellState,
   type EnvironmentShellStatus,
 } from "@t3tools/client-runtime/state/shell";
@@ -33,6 +34,9 @@ const NO_SHELL_STATUS_ATOM = Atom.make<EnvironmentShellStatus | null>(null).pipe
 const NO_SHELL_SNAPSHOT_ATOM = Atom.make(false).pipe(
   Atom.withLabel("web-environment-shell-has-snapshot:none"),
 );
+const NO_SHELL_STALE_ATOM = Atom.make(false).pipe(
+  Atom.withLabel("web-environment-shell-stale:none"),
+);
 
 export function useEnvironmentShellStatus(
   environmentId: EnvironmentId | null,
@@ -50,6 +54,58 @@ export function useEnvironmentShellHasSnapshot(environmentId: EnvironmentId | nu
   );
 }
 
+export function useEnvironmentShellStale(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null ? NO_SHELL_STALE_ATOM : environmentShell.isStaleAtom(environmentId),
+  );
+}
+
+export interface ShellSyncErrorEnvironment {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly error: string;
+}
+
+const EMPTY_SHELL_SYNC_ERROR_ENVIRONMENTS: ReadonlyArray<ShellSyncErrorEnvironment> = Object.freeze(
+  [],
+);
+let previousShellSyncErrorEnvironments: ReadonlyArray<ShellSyncErrorEnvironment> =
+  EMPTY_SHELL_SYNC_ERROR_ENVIRONMENTS;
+
+/** Connected/enabled environments whose shell stream failed and may show stale thread statuses. */
+export const shellSyncErrorEnvironmentsAtom = Atom.make((get) => {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  const next: ShellSyncErrorEnvironment[] = [];
+  for (const environmentId of enabledEnvironmentIds(catalog)) {
+    const error = get(environmentShell.errorAtom(environmentId));
+    if (error === null) continue;
+    const connection = AsyncResult.getOrElse(
+      get(environmentCatalog.stateAtom(environmentId)),
+      () => AVAILABLE_CONNECTION_STATE,
+    );
+    if (connectionProjectionPhase(connection) === "disconnected") continue;
+    const label = catalog.entries.get(environmentId)?.target.label ?? environmentId;
+    next.push({ environmentId, label, error });
+  }
+  if (next.length === 0) {
+    previousShellSyncErrorEnvironments = EMPTY_SHELL_SYNC_ERROR_ENVIRONMENTS;
+    return EMPTY_SHELL_SYNC_ERROR_ENVIRONMENTS;
+  }
+  if (
+    next.length === previousShellSyncErrorEnvironments.length &&
+    next.every(
+      (item, index) =>
+        item.environmentId === previousShellSyncErrorEnvironments[index]?.environmentId &&
+        item.label === previousShellSyncErrorEnvironments[index]?.label &&
+        item.error === previousShellSyncErrorEnvironments[index]?.error,
+    )
+  ) {
+    return previousShellSyncErrorEnvironments;
+  }
+  previousShellSyncErrorEnvironments = next;
+  return next;
+}).pipe(Atom.withLabel("web-shell-sync-error-environments"));
+
 let previousLiveEnvironmentIds: ReadonlySet<EnvironmentId> = new Set();
 /** Environments whose threads reflect the server now, not a cache or a resync in flight. */
 export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
@@ -66,6 +122,13 @@ export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   previousLiveEnvironmentIds = next;
   return next;
 }).pipe(Atom.withLabel("web-live-shell-environment-ids"));
+
+/** Environments whose shell holds stale cached rows or is failing to sync. */
+export const staleShellEnvironmentIdsAtom = createStaleShellEnvironmentIdsAtom({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  isStaleAtom: environmentShell.isStaleAtom,
+  label: "web-stale-shell-environment-ids",
+});
 
 export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   const catalog = AsyncResult.value(get(environmentCatalog.catalogAtom));

@@ -463,6 +463,7 @@ it("refreshes capacity from the providers stream without replacing the presentat
     status: "empty",
     snapshot: Option.none(),
     error: Option.none(),
+    stale: false,
     generation: 0,
     removedAt: new Map(),
   });

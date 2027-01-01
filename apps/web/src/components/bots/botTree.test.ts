@@ -241,6 +241,35 @@ describe("botTree", () => {
       "working",
     );
     expect(
+      summarizeSubtreeStatus(
+        buildBotTree([lead, unread, working])[0]!.children,
+        new Set([working.environmentId]),
+      ),
+    ).toMatchObject({
+      workingCount: 0,
+      unreadCount: 1,
+      highest: "unread",
+    });
+
+    // A stale bot parked on background work (idle runtime + unseen completed run) must not flip to unread.
+    const backgroundWaiting = {
+      ...makeBot("bg-wait", { parentBotThreadId: lead.id, unread: true }),
+      runtime: {
+        ...makeBot("bg-wait").runtime!,
+        status: "idle" as const,
+      },
+    };
+    expect(
+      summarizeSubtreeStatus(
+        buildBotTree([lead, backgroundWaiting])[0]!.children,
+        new Set([backgroundWaiting.environmentId]),
+      ),
+    ).toMatchObject({
+      workingCount: 0,
+      unreadCount: 0,
+      highest: "idle",
+    });
+    expect(
       summarizeSubtreeStatus(buildBotTree([lead, unread, working, failed])[0]!.children).highest,
     ).toBe("failed");
 

@@ -35,6 +35,7 @@ import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
 import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
+  isStaleSuppressedThreadListStatus,
   getThreadListV2OrderedSection,
   layoutThreadListV2RowMenuActions,
   resolveThreadListV2SnoozeMenuSelection,
@@ -190,6 +191,60 @@ describe("resolveThreadListV2Status", () => {
     expect(resolveThreadListV2Status(failed)).toBe("failed");
     expect(resolveThreadListV2RowStatus(failed)).toBe("ready");
     expect(resolveThreadListV2RowStatus({ ...failed, lastVisitedAt: null })).toBe("failed");
+  });
+
+  it("suppresses live working and waiting statuses when the environment shell is stale", () => {
+    const running = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        status: "running",
+        latestRunId: RunId.make("run-live"),
+        activeRunId: RunId.make("run-live"),
+      }),
+    );
+    const waiting = presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        status: "completed",
+        latestRunId: RunId.make("run-done"),
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-06-01T23:59:00.000Z"),
+        lastVisitedAt: DateTime.makeUnsafe("2026-06-01T23:50:00.000Z"),
+        pendingBackgroundTasks: [
+          {
+            taskId: "bg-1",
+            kind: "command",
+            command: "pnpm test",
+            awaited: true,
+          },
+        ],
+      }),
+    );
+
+    expect(resolveThreadListV2RowStatus({ ...running, isShellStale: false })).toBe("working");
+    expect(resolveThreadListV2RowStatus({ ...running, isShellStale: true })).toBe("ready");
+    expect(resolveThreadListV2RowStatus({ ...waiting, isShellStale: true })).toBe("ready");
+    expect(isStaleSuppressedThreadListStatus({ ...waiting, isShellStale: true })).toBe(true);
+
+    const cardItem = {
+      key: `${environmentId}:${running.id}`,
+      thread: running,
+      variant: "card" as const,
+      pinned: false,
+      snoozed: false,
+      settled: false,
+      wokeAt: null,
+      isLast: true,
+    };
+    const waitingCardItem = { ...cardItem, key: `${environmentId}:${waiting.id}`, thread: waiting };
+    const [liveRow] = buildThreadListV2ListItems({ items: [cardItem], pendingTasks: [] });
+    const [staleRow, staleWaitingRow] = buildThreadListV2ListItems({
+      items: [cardItem, waitingCardItem],
+      pendingTasks: [],
+      staleEnvironmentIds: new Set([environmentId]),
+    });
+    expect(liveRow?.type === "v2-thread" ? liveRow.timeLabel : null).toBe("");
+    expect(staleRow?.type === "v2-thread" ? staleRow.timeLabel : "").not.toBe("");
+    expect(staleWaitingRow?.type === "v2-thread" ? staleWaitingRow.timeLabel : "").not.toBe("");
   });
 
   it("shows a waiting guest message as Request, after the agent's own requests", () => {

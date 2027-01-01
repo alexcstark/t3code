@@ -343,12 +343,28 @@ export function threadListV2RowAccessibilityLabel(
     .join(", ");
 }
 
+/** True when staleness hid a live status (working/waiting), so callers must not fall through to Done. */
+export function isStaleSuppressedThreadListStatus(
+  thread: Parameters<typeof resolveThreadListV2Status>[0] & {
+    readonly isShellStale?: boolean;
+  },
+): boolean {
+  if (thread.isShellStale !== true) return false;
+  const status = resolveThreadListV2Status(thread);
+  return status === "working" || status === "waiting";
+}
+
 /** Row status: a failure the user has already opened settles to ready, like Done. */
 export function resolveThreadListV2RowStatus(
   thread: Parameters<typeof resolveThreadListV2Status>[0] &
-    Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt">,
+    Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt"> & {
+      readonly isShellStale?: boolean;
+    },
 ): ThreadListV2Status {
   const status = resolveThreadListV2Status(thread);
+  if (isStaleSuppressedThreadListStatus(thread)) {
+    return "ready";
+  }
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
@@ -569,15 +585,17 @@ export function threadListV2ListItemsAreEqual(
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
   showSnoozeWakeLabel: boolean,
+  isShellStale: boolean,
   resolve: MessageResolver,
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
   if (
     variant === "card" &&
-    (resolveThreadListV2RowStatus(thread) !== "ready" ||
+    (resolveThreadListV2RowStatus({ ...thread, isShellStale }) !== "ready" ||
       item.wokeAt !== null ||
-      threadHasUnseenCompletion(thread))
+      (!isStaleSuppressedThreadListStatus({ ...thread, isShellStale }) &&
+        threadHasUnseenCompletion(thread)))
   )
     return "";
   const settledTimestamp =
@@ -633,6 +651,7 @@ export function buildThreadListV2ListItems(input: {
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly staleEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
   readonly shelfPreferencesLoading?: boolean;
@@ -663,7 +682,12 @@ export function buildThreadListV2ListItems(input: {
       key: `v2-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
-      timeLabel: resolveThreadListV2ItemTimeLabel(item, snoozeWakeLabelText !== undefined, resolve),
+      timeLabel: resolveThreadListV2ItemTimeLabel(
+        item,
+        snoozeWakeLabelText !== undefined,
+        input.staleEnvironmentIds?.has(item.thread.environmentId) === true,
+        resolve,
+      ),
       snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:

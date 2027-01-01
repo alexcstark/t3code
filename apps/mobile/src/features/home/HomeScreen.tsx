@@ -18,6 +18,7 @@ import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-gro
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { staleShellEnvironmentIdsAtom } from "../../state/shell";
 import {
   use,
   useEffect,
@@ -428,6 +429,7 @@ export function HomeScreen(props: HomeScreenProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const staleEnvironmentIds = useAtomValue(staleShellEnvironmentIdsAtom);
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -442,6 +444,7 @@ export function HomeScreen(props: HomeScreenProps) {
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    staleEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
