@@ -57,10 +57,12 @@ export function resolveBackgroundThreadRunStatus(thread: {
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
+  if (thread.source.latestRunQuiet === true && (status === "completed" || status === "failed")) {
+    return null;
+  }
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
-      thread.source.latestRunQuiet === true ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {

@@ -4,7 +4,10 @@ import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { isQuietBotResponseText } from "@t3tools/shared/quietBotResponse";
+import {
+  isQuietBotResponseStreamingPrefix,
+  isQuietBotResponseText,
+} from "@t3tools/shared/quietBotResponse";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
@@ -2664,7 +2667,10 @@ function renderFeedEntry(
 
     if (
       (renderedText.trim().length === 0 ||
-        (props.isBot === true && !message.streaming && isQuietBotResponseText(renderedText))) &&
+        (props.isBot === true &&
+          (message.streaming
+            ? isQuietBotResponseStreamingPrefix(renderedText)
+            : isQuietBotResponseText(renderedText)))) &&
       attachments.length === 0
     ) {
       return null;

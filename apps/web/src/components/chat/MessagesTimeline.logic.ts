@@ -2499,6 +2499,7 @@ export function deriveMessagesTimelineRows(
           compactionRuns,
           compactedRunIds,
           liveSubagentEntryIds,
+          terminalAssistantMessageIds,
           turnDiffSummaryByAssistantMessageId,
           isPendingApproval,
           expandedQuietGroupIds: input.expandedQuietGroupIds,
@@ -2634,6 +2635,7 @@ function foldQuietBotRuns(input: {
   readonly compactionRuns: ReadonlyMap<RunId, OrchestrationV2IdleCompaction | undefined>;
   readonly compactedRunIds: ReadonlySet<RunId>;
   readonly liveSubagentEntryIds: ReadonlySet<string>;
+  readonly terminalAssistantMessageIds: ReadonlySet<string>;
   readonly turnDiffSummaryByAssistantMessageId: ReadonlyMap<MessageId, TurnDiffSummary>;
   readonly isPendingApproval: (entry: WorkLogEntry) => boolean;
   readonly expandedQuietGroupIds: ReadonlySet<string> | undefined;
@@ -2676,9 +2678,18 @@ function foldQuietBotRuns(input: {
           disqualifiedRunIds.add(runId);
         }
       } else if (entry.message.role === "assistant") {
+        const item =
+          entry.projectedItem?.item.type === "assistant_message"
+            ? entry.projectedItem.item
+            : undefined;
+        const explicitReply = item?.phase === "final_answer" || item?.delivery === "async";
+        const isTerminalReply = input.terminalAssistantMessageIds.has(entry.message.id);
+        const hasLoudText =
+          !isQuietBotResponseText(entry.message.text) &&
+          (explicitReply || (isTerminalReply && item?.phase !== "commentary"));
         if (
           entry.message.streaming ||
-          !isQuietBotResponseText(entry.message.text) ||
+          hasLoudText ||
           (entry.message.attachments?.length ?? 0) > 0 ||
           input.turnDiffSummaryByAssistantMessageId.has(entry.message.id)
         ) {

@@ -1,3 +1,7 @@
+import {
+  isQuietBotResponseStreamingPrefix,
+  isQuietBotResponseText,
+} from "@t3tools/shared/quietBotResponse";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type RunId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -78,8 +82,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       ctx.onResponseClick();
     }
   };
+  const quietBotText =
+    ctx.botIdentity !== undefined &&
+    (row.message.streaming
+      ? isQuietBotResponseStreamingPrefix(text)
+      : isQuietBotResponseText(text));
+  const displayText = quietBotText ? "" : text;
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    displayText ||
+    (row.message.streaming || row.suppressEmptyResponse || quietBotText
+      ? ""
+      : gt("(empty response)"));
 
   return (
     <>

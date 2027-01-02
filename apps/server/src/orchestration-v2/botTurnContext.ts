@@ -25,6 +25,27 @@ class BotInstructionsError extends Schema.TaggedError<
   }
 }
 
+export function shouldHintQuietBotReply(
+  message: Pick<
+    OrchestrationV2ThreadProjection["messages"][number],
+    | "createdBy"
+    | "scheduledTaskId"
+    | "notification"
+    | "delegatedCompletion"
+    | "senderThreadId"
+    | "linkedSender"
+  >,
+): boolean {
+  return (
+    message.scheduledTaskId !== undefined ||
+    message.notification !== undefined ||
+    message.delegatedCompletion !== undefined ||
+    message.senderThreadId !== undefined ||
+    message.linkedSender !== undefined ||
+    message.createdBy !== "user"
+  );
+}
+
 export const makeBotTurnContext = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const git = yield* GitWorkflow.GitWorkflowService;
@@ -93,9 +114,9 @@ export const makeBotTurnContext = Effect.gen(function* () {
     const context = [
       "Bot: " + title,
       instructions,
-      ...(message.scheduledTaskId !== undefined
+      ...(shouldHintQuietBotReply(message)
         ? [
-            `If this routine has nothing to report to the user, reply with only ${QUIET_BOT_REPLY_TOKEN} (or leave your reply empty) so the run stays quiet.`,
+            `If this run has nothing to report to the user, reply with only ${QUIET_BOT_REPLY_TOKEN} (or leave your reply empty) so the run stays quiet.`,
           ]
         : []),
       ...memories.map((memory) => "Remember: " + memory),

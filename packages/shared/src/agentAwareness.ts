@@ -115,8 +115,8 @@ export function projectThreadAwarenessV2(
     return null;
   }
   if (
-    phase === "completed" &&
-    (thread.latestRunStopRequested === true || thread.latestRunQuiet === true)
+    (phase === "completed" && thread.latestRunStopRequested === true) ||
+    ((phase === "completed" || phase === "failed") && thread.latestRunQuiet === true)
   )
     return null;
   // Resolve the phase first so live or waiting work stays visible after settlement.
