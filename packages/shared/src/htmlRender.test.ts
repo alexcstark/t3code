@@ -81,7 +81,7 @@ describe("injectHtmlRenderBootstrap", () => {
 
   it("tells agents to paint text with foreground tokens, not surfaces", () => {
     expect(HTML_RENDER_THEME_GUIDE).toContain("--muted-foreground");
-    expect(HTML_RENDER_THEME_GUIDE).toContain("surfaces, not text");
+    expect(HTML_RENDER_THEME_GUIDE).toContain("surfaces or lines, not text");
   });
 
   it("repairs text painted with a surface token", () => {

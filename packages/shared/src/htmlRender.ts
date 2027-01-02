@@ -222,13 +222,12 @@ export function htmlRenderTheme(
 }
 
 export const HTML_RENDER_THEME_GUIDE = [
-  "Use theme CSS variables on :root, not fixed colors.",
-  "Text uses --foreground, or --muted-foreground for secondary text such as subtitles, axis labels, and legends.",
-  "--muted, --card, --popover, --secondary, --background, and --code-background are surfaces, not text. --border is a line.",
-  "--background, --foreground, --muted, --muted-foreground, --card, --card-foreground, --popover, --popover-foreground, --secondary, --secondary-foreground, --border, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background",
+  "Theme CSS variables on :root.",
+  "Text: --foreground or --muted-foreground.",
+  "--muted/--card/--secondary/--background/--border are surfaces or lines, not text.",
+  "--popover, --ring, --primary, --accent, --destructive, --warning, --success, --info, --code-background",
   "(most have a matching -foreground; accent, destructive, and warning also have -surface),",
   "--chart-1 to --chart-6, --radius, --font-sans, --font-mono.",
-  "The base sheet sets background, text, and font.",
 ].join(" ");
 
 export const HTML_RENDER_LAYOUT_GUIDE = [
