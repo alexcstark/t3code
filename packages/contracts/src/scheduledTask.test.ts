@@ -55,7 +55,15 @@ describe("ScheduledTaskSchedule", () => {
       type: "cron",
       expression: "*/15 * * * *",
     });
-    for (const expression of ["", "0 25 * * *", "0 9 * *", "0 0 30 2 *", "0 9 * * 5-1"]) {
+    for (const expression of [
+      "",
+      "0 25 * * *",
+      "0 9 * *",
+      "0 0 30 2 *",
+      "0 9 * * 5-1",
+      "0\n9 * * 1-5",
+      "0\t9 * * 1-5",
+    ]) {
       expect(() => decodeUpsertSchedule({ type: "cron", expression })).toThrow();
     }
     expect(() =>

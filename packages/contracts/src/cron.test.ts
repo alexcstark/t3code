@@ -42,12 +42,18 @@ describe("cron expression parsing", () => {
 
     // Feb 29 is valid on leap years.
     expect(isValidCronExpression("0 0 29 2 *")).toBe(true);
-    // Feb 30 with weekday wildcard can never match any date.
+    // Feb 30 with weekday wildcard (or full 0-6 weekday span) can never match any date.
     expect(isValidCronExpression("0 0 30 2 *")).toBe(false);
+    expect(isValidCronExpression("0 0 30 2 0-6")).toBe(false);
     // Apr 31 with weekday wildcard can never match any date.
     expect(isValidCronExpression("0 0 31 4 *")).toBe(false);
     // Feb 30 WITH restricted weekday still matches Mondays in February under Vixie OR semantics.
     expect(isValidCronExpression("0 0 30 2 1")).toBe(true);
+    // Expressions exceeding the 200-char schema limit are rejected everywhere.
+    expect(isValidCronExpression(`${Array(100).fill("0").join(",")} * * * *`)).toBe(false);
+    // Full-range day fields (0-6, 1-31) are treated as unrestricted consistently.
+    expect(parseCronExpression("0 9 15 * 0-6")?.dayOfWeekRestricted).toBe(false);
+    expect(parseCronExpression("0 9 1-31 * 1")?.dayOfMonthRestricted).toBe(false);
   });
 
   it.each([

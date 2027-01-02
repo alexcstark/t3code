@@ -1,6 +1,7 @@
 import {
   CommandId,
   MessageId,
+  normalizeCronExpression,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ProjectId,
   ScheduledTask,
@@ -1560,14 +1561,25 @@ export const layer = Layer.effect(
             }
           : input.schedule.type === "once"
             ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
-            : (input.schedule.type === "fixed_time" || input.schedule.type === "cron") &&
-                input.schedule.timezone === undefined &&
-                (existingTask?.schedule.type === "fixed_time" ||
-                  existingTask?.schedule.type === "cron") &&
-                existingTask.schedule.timezone !== undefined
-              ? // Edit forms and older clients do not send the zone, so keep the stored one.
-                { ...input.schedule, timezone: existingTask.schedule.timezone }
-              : input.schedule;
+            : input.schedule.type === "cron"
+              ? {
+                  ...input.schedule,
+                  expression: normalizeCronExpression(input.schedule.expression),
+                  ...(input.schedule.timezone === undefined &&
+                  (existingTask?.schedule.type === "fixed_time" ||
+                    existingTask?.schedule.type === "cron") &&
+                  existingTask.schedule.timezone !== undefined
+                    ? { timezone: existingTask.schedule.timezone }
+                    : {}),
+                }
+              : input.schedule.type === "fixed_time" &&
+                  input.schedule.timezone === undefined &&
+                  (existingTask?.schedule.type === "fixed_time" ||
+                    existingTask?.schedule.type === "cron") &&
+                  existingTask.schedule.timezone !== undefined
+                ? // Edit forms and older clients do not send the zone, so keep the stored one.
+                  { ...input.schedule, timezone: existingTask.schedule.timezone }
+                : input.schedule;
       const webhook =
         input.schedule.type === "webhook"
           ? yield* Effect.gen(function* () {

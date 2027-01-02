@@ -1499,6 +1499,9 @@ function ScheduledTaskEditorForm({
   const offersOnce =
     environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true ||
     task?.schedule.type === "once";
+  const offersCron =
+    environment?.serverConfig?.environment.capabilities.cronSchedules === true ||
+    task?.schedule.type === "cron";
   const offersThreadModes =
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const connected =
@@ -2052,9 +2055,11 @@ function ScheduledTaskEditorForm({
                 <Toggle value="fixed">
                   <T>At a time</T>
                 </Toggle>
-                <Toggle value="cron">
-                  <T>Cron</T>
-                </Toggle>
+                {offersCron || draft.scheduleMode === "cron" ? (
+                  <Toggle value="cron">
+                    <T>Cron</T>
+                  </Toggle>
+                ) : null}
                 {offersOnce || draft.scheduleMode === "once" ? (
                   <Toggle value="once">
                     <T>Once</T>

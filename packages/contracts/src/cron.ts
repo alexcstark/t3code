@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+const MAX_CRON_EXPRESSION_LENGTH = 200;
+
 export interface ParsedCronSchedule {
   readonly minutes: ReadonlyArray<number>;
   readonly hours: ReadonlyArray<number>;
@@ -140,7 +142,7 @@ function hasReachableCalendarDate(
 
 export function parseCronExpression(expression: string): ParsedCronSchedule | null {
   const normalized = normalizeCronExpression(expression);
-  if (!normalized) return null;
+  if (!normalized || normalized.length > MAX_CRON_EXPRESSION_LENGTH) return null;
   const fields = normalized.split(" ");
   if (fields.length !== 5) return null;
 
@@ -151,8 +153,8 @@ export function parseCronExpression(expression: string): ParsedCronSchedule | nu
   const daysOfWeek = parseField(fields[4]!, DOW_SPEC);
   if (!minutes || !hours || !daysOfMonth || !months || !daysOfWeek) return null;
 
-  const dayOfMonthRestricted = fields[2] !== "*";
-  const dayOfWeekRestricted = fields[4] !== "*";
+  const dayOfMonthRestricted = daysOfMonth.length < 31;
+  const dayOfWeekRestricted = daysOfWeek.length < 7;
   if (!hasReachableCalendarDate(daysOfMonth, months, dayOfWeekRestricted)) return null;
 
   return {
@@ -178,39 +180,29 @@ function sameNumberArray(a: ReadonlyArray<number>, b: ReadonlyArray<number>): bo
   return true;
 }
 
-function effectiveDayOfMonthRestricted(parsed: ParsedCronSchedule): boolean {
-  return parsed.dayOfMonthRestricted && parsed.daysOfMonth.length < 31;
-}
-
-function effectiveDayOfWeekRestricted(parsed: ParsedCronSchedule): boolean {
-  return parsed.dayOfWeekRestricted && parsed.daysOfWeek.length < 7;
-}
-
 export function isSameCronExpression(a: string, b: string): boolean {
   const parsedA = parseCronExpression(a);
   const parsedB = parseCronExpression(b);
   if (!parsedA || !parsedB) {
     return normalizeCronExpression(a) === normalizeCronExpression(b);
   }
-  const domRestA = effectiveDayOfMonthRestricted(parsedA);
-  const domRestB = effectiveDayOfMonthRestricted(parsedB);
-  const dowRestA = effectiveDayOfWeekRestricted(parsedA);
-  const dowRestB = effectiveDayOfWeekRestricted(parsedB);
   return (
     sameNumberArray(parsedA.minutes, parsedB.minutes) &&
     sameNumberArray(parsedA.hours, parsedB.hours) &&
     sameNumberArray(parsedA.months, parsedB.months) &&
-    domRestA === domRestB &&
-    dowRestA === dowRestB &&
-    (!domRestA || sameNumberArray(parsedA.daysOfMonth, parsedB.daysOfMonth)) &&
-    (!dowRestA || sameNumberArray(parsedA.daysOfWeek, parsedB.daysOfWeek))
+    parsedA.dayOfMonthRestricted === parsedB.dayOfMonthRestricted &&
+    parsedA.dayOfWeekRestricted === parsedB.dayOfWeekRestricted &&
+    (!parsedA.dayOfMonthRestricted || sameNumberArray(parsedA.daysOfMonth, parsedB.daysOfMonth)) &&
+    (!parsedA.dayOfWeekRestricted || sameNumberArray(parsedA.daysOfWeek, parsedB.daysOfWeek))
   );
 }
 
 export const CronExpression = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(200),
+  Schema.isMaxLength(MAX_CRON_EXPRESSION_LENGTH),
   Schema.makeFilter(
-    (value) => isValidCronExpression(value) || "Expected a valid 5-field cron expression.",
+    (value) =>
+      (!/[\r\n\t]/.test(value) && isValidCronExpression(value)) ||
+      "Expected a valid 5-field cron expression.",
   ),
 ).annotate({
   description: "5-field cron expression: minute hour day-of-month month day-of-week.",

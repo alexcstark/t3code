@@ -149,6 +149,10 @@ describe("scheduled task schedule calculation", () => {
     // 2027-01-01 is Friday (DOM=1 matches), next match is Monday 2027-01-04 (DOW=1 matches).
     expect(next("0 9 1 * 1", "2027-01-01T08:00:00Z", "UTC")).toBe("2027-01-01T09:00:00.000Z");
     expect(next("0 9 1 * 1", "2027-01-01T09:00:00Z", "UTC")).toBe("2027-01-04T09:00:00.000Z");
+
+    // Full-range DOW (0-6) agrees with `*` and does NOT trigger Vixie OR daily firing.
+    expect(next("0 9 15 * 0-6", "2027-01-01T08:00:00Z", "UTC")).toBe("2027-01-15T09:00:00.000Z");
+    expect(next("0 9 1-31 * 1", "2027-01-01T08:00:00Z", "UTC")).toBe("2027-01-04T09:00:00.000Z");
   });
 
   it("treats missed cron runs past the grace window the same as fixed_time", () => {

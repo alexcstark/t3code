@@ -808,6 +808,8 @@ function TaskForm({
   const offersOnce =
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
+  const offersCron =
+    config?.environment.capabilities.cronSchedules === true || draft.task?.schedule.type === "cron";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const save = async () => {
     const current = readEditor();
@@ -1162,7 +1164,9 @@ function TaskForm({
               variant="card"
               options={[
                 { value: "fixed_time", label: gt("At a time") },
-                { value: "cron", label: gt("Cron") },
+                ...(offersCron || draft.schedule.mode === "cron"
+                  ? [{ value: "cron" as const, label: gt("Cron") }]
+                  : []),
                 // Older servers reject one-time schedules on save.
                 ...(offersOnce || draft.schedule.mode === "once"
                   ? [
@@ -1295,6 +1299,8 @@ function TaskForm({
               label={gt("Cron")}
               value={draft.schedule.cronExpression}
               placeholder="0 6-16/2 * * 1-5"
+              disabled={saving}
+              borderTop
               onChange={(cronExpression) =>
                 setDraft((current) => ({
                   ...current,
