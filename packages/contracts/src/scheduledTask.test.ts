@@ -38,6 +38,42 @@ describe("ScheduledTaskSchedule", () => {
       expect(() => decodeUpsertSchedule({ type: "once", runAt })).toThrow();
     }
   });
+
+  it("accepts valid 5-field cron schedules and rejects invalid ones", () => {
+    expect(
+      decodeUpsertSchedule({
+        type: "cron",
+        expression: "0 6-16/2 * * 1-5",
+        timezone: "America/Los_Angeles",
+      }),
+    ).toEqual({
+      type: "cron",
+      expression: "0 6-16/2 * * 1-5",
+      timezone: "America/Los_Angeles",
+    });
+    expect(decodeSchedule({ type: "cron", expression: "*/15 * * * *" })).toEqual({
+      type: "cron",
+      expression: "*/15 * * * *",
+    });
+    for (const expression of [
+      "",
+      "0 25 * * *",
+      "0 9 * *",
+      "0 0 30 2 *",
+      "0 9 * * 5-1",
+      "0\n9 * * 1-5",
+      "0\t9 * * 1-5",
+    ]) {
+      expect(() => decodeUpsertSchedule({ type: "cron", expression })).toThrow();
+    }
+    expect(() =>
+      decodeUpsertSchedule({
+        type: "cron",
+        expression: "0 9 * * 1-5",
+        timezone: "Not/A_Zone",
+      }),
+    ).toThrow();
+  });
 });
 
 it.each(["literal", " ", "\t\n", "{{body.bad", "{{unknown.field}}"])(

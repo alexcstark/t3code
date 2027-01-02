@@ -5,6 +5,7 @@ import {
   ScheduledTaskId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { CronExpression } from "./cron.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { ScheduledTaskWebhookSchedule } from "./scheduledTaskWebhook.ts";
 
@@ -63,6 +64,11 @@ const Routine = Schema.Struct({
           Schema.isUnique(),
         ),
       ),
+      timezone: TrimmedNonEmptyString,
+    }),
+    Schema.Struct({
+      type: Schema.Literal("cron"),
+      expression: CronExpression,
       timezone: TrimmedNonEmptyString,
     }),
     Schema.Struct({

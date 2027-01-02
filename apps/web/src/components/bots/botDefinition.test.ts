@@ -96,6 +96,47 @@ describe("Bot routines in Git", () => {
     expect(zones).toEqual(["America/Los_Angeles", "UTC"]);
   });
 
+  it("keeps cron schedules and their time zones in both directions", () => {
+    const schedule = {
+      type: "cron",
+      expression: "0 6-16/2 * * 1-5",
+      timezone: "America/Los_Angeles",
+    } as const;
+    expect(scheduleForTask(schedule, undefined)).toEqual(schedule);
+    expect(
+      definitionFor([
+        task("own", { schedule }),
+        task("server", {
+          title: "Server",
+          schedule: { type: "cron", expression: "*/30 * * * *" },
+        }),
+      ]).routines.map((r) => r.schedule),
+    ).toEqual([schedule, { type: "cron", expression: "*/30 * * * *", timezone: "UTC" }]);
+
+    // Unlinked task switching from fixed_time to cron still matches by name instead of duplicating.
+    const existing = task("queue", {
+      title: "Handoff queue",
+      schedule: { type: "fixed_time", timeOfDay: "09:00", timezone: "America/Los_Angeles" },
+    });
+    const matched = tasksForRoutines(
+      [
+        {
+          id: "handoff-queue",
+          name: "Handoff queue",
+          prompt: "Run",
+          schedule: {
+            type: "cron",
+            expression: "0 8,11,14,17 * * 1-5",
+            timezone: "America/Los_Angeles",
+          },
+        },
+      ],
+      undefined,
+      [existing],
+    );
+    expect(matched.get("handoff-queue")?.id).toBe(existing.id);
+  });
+
   it("clears webhook settings that were removed from the file", () => {
     expect(scheduleForTask({ type: "webhook", signature }, undefined)).toEqual({
       type: "webhook",

@@ -111,6 +111,64 @@ it.effect("keeps a schedule's own zone when a save leaves it out", () =>
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect(
+  "persists full 5-field cron schedules and preserves their zone when omitted on edit",
+  () =>
+    Effect.gen(function* () {
+      // Friday 2027-01-01 15:30 PT (23:30 UTC).
+      yield* TestClock.setTime(Date.parse("2027-01-01T23:30:00Z"));
+      const layerDependencies = Layer.mergeAll(
+        NodeCrypto.layer,
+        Scheduler.layer,
+        ManagedPolicy.layerTest(),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const save = (schedule: object) =>
+          decodeUpsertInput({
+            id: "scheduled-task:cron-zone",
+            title: "Active queue",
+            prompt: "Work queue.",
+            enabled: true,
+            schedule: { type: "cron", ...schedule },
+            projectId: "project-cron-zone",
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }).pipe(Effect.flatMap(service.upsert));
+
+        const created = (yield* save({
+          expression: "0 6-16/2 * * 1-5",
+          timezone: "America/Los_Angeles",
+        })).task;
+        expect(created.schedule).toEqual({
+          type: "cron",
+          expression: "0 6-16/2 * * 1-5",
+          timezone: "America/Los_Angeles",
+        });
+        // Next run is Friday 16:00 PT = 2027-01-02T00:00:00.000Z.
+        expect(created.nextRunAt).toBe("2027-01-02T00:00:00.000Z");
+
+        // Editing without timezone keeps America/Los_Angeles.
+        const edited = (yield* save({ expression: "0 8,12,16 * * 1-5" })).task;
+        expect(edited.schedule).toEqual({
+          type: "cron",
+          expression: "0 8,12,16 * * 1-5",
+          timezone: "America/Los_Angeles",
+        });
+        expect(edited.nextRunAt).toBe("2027-01-02T00:00:00.000Z");
+      }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("preserves a due run when a save only pads the scheduled hour", () =>
   Effect.gen(function* () {
     const dueAt = DateTime.makeZonedUnsafe(

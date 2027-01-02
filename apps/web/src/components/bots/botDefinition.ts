@@ -21,7 +21,7 @@ function scheduleForGit(
   schedule: Exclude<ScheduledTask["schedule"], { type: "once" }>,
   timezone: string,
 ): Routine["schedule"] {
-  if (schedule.type === "fixed_time")
+  if (schedule.type === "fixed_time" || schedule.type === "cron")
     return { ...schedule, timezone: schedule.timezone ?? timezone };
   if (schedule.type === "interval") return schedule;
   const { signature, maxDeliveryAgeMinutes, dedupe, filters } = schedule;
@@ -32,6 +32,14 @@ function scheduleForGit(
     ...(dedupe && Object.keys(dedupe).length ? { dedupe } : {}),
     ...(filters?.length ? { filters } : {}),
   };
+}
+
+function sameRoutineScheduleFamily(
+  a: ScheduledTask["schedule"]["type"],
+  b: Routine["schedule"]["type"],
+): boolean {
+  if (a === b) return true;
+  return (a === "fixed_time" || a === "cron") && (b === "fixed_time" || b === "cron");
 }
 
 /** Pairs each routine with the live task it updates: its linked task, else an unlinked one with its name and trigger. */
@@ -50,7 +58,7 @@ export function tasksForRoutines(
         (t) =>
           !claimed.has(t.id) &&
           t.title === routine.name &&
-          t.schedule.type === routine.schedule.type,
+          sameRoutineScheduleFamily(t.schedule.type, routine.schedule.type),
       );
     if (!task) continue;
     claimed.add(task.id);

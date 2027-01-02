@@ -1,6 +1,8 @@
 import {
   BotDefinition,
   BotDefinitionId,
+  normalizeCronExpression,
+  parseCronExpression,
   ProviderOptionSelectionValue,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -77,29 +79,44 @@ function renderModel(model: NonNullable<BotDefinition["model"]>) {
 
 function parseSchedule(routine: ParsedRoutine) {
   if ("webhook" in routine) return { type: "webhook", signature: null, ...routine.webhook };
-  if ("cron" in routine) return fixedSchedule(routine.cron, routine.timezone);
+  if ("cron" in routine) return cronOrFixedSchedule(routine.cron, routine.timezone);
   return { type: "interval", everyMs: routine.everyMinutes * 60000 };
 }
 
-function fixedSchedule(cron: string, timezone: string) {
+function cronOrFixedSchedule(cron: string, timezone: string) {
+  const normalized = normalizeCronExpression(cron);
+  // Keep simple single-time crons as `fixed_time` for backward compatibility with existing UIs/tasks.
   const match = /^(\d{1,2}) (\d{1,2}) \* \* (\*|[0-6](?:-[0-6])?(?:,[0-6](?:-[0-6])?)*)$/.exec(
-    cron,
+    normalized,
   );
-  if (!match) throw new Error("Expected one fixed time and optional weekdays.");
-  const days = match[3]!;
-  const weekdays =
-    days === "*"
-      ? []
-      : days.split(",").flatMap((part) => {
-          const [first, last] = part.split("-").map(Number);
-          if (first === undefined || (last !== undefined && last < first))
-            throw new Error("Invalid weekday range.");
-          return Array.from({ length: (last ?? first) - first + 1 }, (_, i) => first + i);
-        });
+  if (match) {
+    const minute = Number(match[1]);
+    const hour = Number(match[2]);
+    if (minute >= 0 && minute <= 59 && hour >= 0 && hour <= 23) {
+      const days = match[3]!;
+      const weekdays =
+        days === "*"
+          ? []
+          : days.split(",").flatMap((part) => {
+              const [first, last] = part.split("-").map(Number);
+              if (first === undefined || (last !== undefined && last < first))
+                throw new Error("Invalid weekday range.");
+              return Array.from({ length: (last ?? first) - first + 1 }, (_, i) => first + i);
+            });
+      return {
+        type: "fixed_time",
+        timeOfDay: match[2]!.padStart(2, "0") + ":" + match[1]!.padStart(2, "0"),
+        ...(weekdays.length ? { weekdays } : {}),
+        timezone,
+      };
+    }
+  }
+  if (!parseCronExpression(normalized)) {
+    throw new Error("Expected a valid 5-field cron expression.");
+  }
   return {
-    type: "fixed_time",
-    timeOfDay: match[2]!.padStart(2, "0") + ":" + match[1]!.padStart(2, "0"),
-    ...(weekdays.length ? { weekdays } : {}),
+    type: "cron",
+    expression: normalized,
     timezone,
   };
 }
@@ -142,6 +159,8 @@ export function renderBotMarkdown(definition: BotDefinition) {
     }
     if (schedule.type === "interval")
       return { id, name, everyMinutes: schedule.everyMs / 60000, ...rest };
+    if (schedule.type === "cron")
+      return { id, name, cron: schedule.expression, timezone: schedule.timezone, ...rest };
     const [hour, minute] = schedule.timeOfDay.split(":").map(Number);
     const days = schedule.weekdays?.join(",") || "*";
     return {

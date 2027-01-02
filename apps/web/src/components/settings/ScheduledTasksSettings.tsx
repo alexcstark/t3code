@@ -189,6 +189,7 @@ const EMPTY_DRAFT: DraftState = {
   scheduleMode: "fixed",
   intervalMinutes: "15",
   timeOfDay: "09:00",
+  cronExpression: "0 9 * * 1-5",
   runAt: "",
   savedRunAt: "",
   weekdays: new Set([1, 2, 3, 4, 5]),
@@ -1498,6 +1499,9 @@ function ScheduledTaskEditorForm({
   const offersOnce =
     environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true ||
     task?.schedule.type === "once";
+  const offersCron =
+    environment?.serverConfig?.environment.capabilities.cronSchedules === true ||
+    task?.schedule.type === "cron";
   const offersThreadModes =
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const connected =
@@ -1557,8 +1561,9 @@ function ScheduledTaskEditorForm({
     ? (tasksQuery.data.tasks.find((entry) => entry.id === draft.editingId) ?? null)
     : task;
   const runAtZone = scheduleTimeZoneLabel(
-    (liveTask?.schedule.type === "fixed_time" ? liveTask.schedule.timezone : undefined) ??
-      tasksQuery.data?.timeZone,
+    (liveTask?.schedule.type === "fixed_time" || liveTask?.schedule.type === "cron"
+      ? liveTask.schedule.timezone
+      : undefined) ?? tasksQuery.data?.timeZone,
   );
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
@@ -2019,6 +2024,7 @@ function ScheduledTaskEditorForm({
                   const mode = values[0] as ScheduleMode | undefined;
                   if (
                     mode === "fixed" ||
+                    mode === "cron" ||
                     mode === "once" ||
                     mode === "interval" ||
                     mode === "webhook"
@@ -2049,6 +2055,11 @@ function ScheduledTaskEditorForm({
                 <Toggle value="fixed">
                   <T>At a time</T>
                 </Toggle>
+                {offersCron || draft.scheduleMode === "cron" ? (
+                  <Toggle value="cron">
+                    <T>Cron</T>
+                  </Toggle>
+                ) : null}
                 {offersOnce || draft.scheduleMode === "once" ? (
                   <Toggle value="once">
                     <T>Once</T>
@@ -2277,6 +2288,25 @@ function ScheduledTaskEditorForm({
                     setDraft((current) => ({ ...current, runAt: event.target.value }))
                   }
                 />
+              </div>
+            ) : draft.scheduleMode === "cron" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor="scheduled-task-cron">
+                  <T>Cron</T>
+                </Label>
+                <Input
+                  id="scheduled-task-cron"
+                  nativeInput
+                  className="w-56"
+                  placeholder="0 6-16/2 * * 1-5"
+                  value={draft.cronExpression}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, cronExpression: event.target.value }))
+                  }
+                />
+                {runAtZone === undefined ? null : (
+                  <span className="text-xs text-muted-foreground">{runAtZone}</span>
+                )}
               </div>
             ) : draft.scheduleMode === "fixed" ? (
               <div className="flex flex-wrap items-center gap-3">
