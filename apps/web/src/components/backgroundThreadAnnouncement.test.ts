@@ -218,6 +218,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
     const heldCases = [
       { latestRunStopRequested: true },
       { latestRunQuiet: true },
+      { status: "failed" as const, latestRunQuiet: true },
       { pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" as const }] },
       {
         pendingBackgroundTasks: [

@@ -5401,6 +5401,158 @@ describe("quiet bot runs", () => {
     expect(revealed.find((row) => row.kind === "quiet-runs")).toMatchObject({ expanded: true });
     expect(revealed.map((row) => row.id)).toContain("quiet-prompt-2");
   });
+
+  it("folds multi-step quiet bot runs with intermediate commentary before NO_REPLY or commentary-only empty replies", () => {
+    const taskId = ScheduledTaskId.make("task:audit");
+    const commentaryThenNoReplyRun = RunId.make("run:commentary-no-reply");
+    const commentaryOnlyRun = RunId.make("run:commentary-only");
+    const time = (minute: number) => `2026-09-08T12:0${minute}:00.000Z`;
+    const timelineEntries: TimelineEntry[] = [
+      {
+        kind: "message",
+        id: "audit-prompt-1",
+        createdAt: time(0),
+        message: {
+          id: MessageId.make("audit-prompt-1"),
+          role: "user",
+          runId: commentaryThenNoReplyRun,
+          scheduledTaskId: taskId,
+          text: "Run audit.",
+          streaming: false,
+          createdAt: time(0),
+          updatedAt: time(0),
+        },
+      },
+      {
+        kind: "message",
+        id: "audit-commentary-1",
+        createdAt: time(1),
+        message: {
+          id: MessageId.make("audit-commentary-1"),
+          role: "assistant",
+          runId: commentaryThenNoReplyRun,
+          text: "Checking Datamonger and Dagster logs...",
+          streaming: false,
+          createdAt: time(1),
+          updatedAt: time(1),
+        },
+      },
+      {
+        kind: "work",
+        id: "audit-work-1",
+        createdAt: time(2),
+        entry: {
+          id: "audit-work-1",
+          runId: commentaryThenNoReplyRun,
+          createdAt: time(2),
+          label: "Ran audit check",
+          command: "audit",
+          tone: "tool",
+          toolLifecycleStatus: "completed",
+        },
+      },
+      {
+        kind: "message",
+        id: "audit-reply-1",
+        createdAt: time(3),
+        message: {
+          id: MessageId.make("audit-reply-1"),
+          role: "assistant",
+          runId: commentaryThenNoReplyRun,
+          text: "`NO_REPLY`.",
+          streaming: false,
+          createdAt: time(3),
+          updatedAt: time(3),
+        },
+      },
+      {
+        kind: "message",
+        id: "audit-prompt-2",
+        createdAt: time(4),
+        message: {
+          id: MessageId.make("audit-prompt-2"),
+          role: "user",
+          runId: commentaryOnlyRun,
+          scheduledTaskId: taskId,
+          text: "Run audit.",
+          streaming: false,
+          createdAt: time(4),
+          updatedAt: time(4),
+        },
+      },
+      {
+        kind: "message",
+        id: "audit-commentary-2",
+        createdAt: time(5),
+        message: {
+          id: MessageId.make("audit-commentary-2"),
+          role: "assistant",
+          runId: commentaryOnlyRun,
+          text: "Checking Dagster runs...",
+          streaming: false,
+          createdAt: time(5),
+          updatedAt: time(5),
+        },
+        projectedItem: {
+          position: 5,
+          visibility: "local",
+          sourceThreadId: ThreadId.make("thread:bot"),
+          sourceItemId: TurnItemId.make("item:commentary-2"),
+          item: {
+            id: TurnItemId.make("item:commentary-2"),
+            threadId: ThreadId.make("thread:bot"),
+            runId: commentaryOnlyRun,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "assistant_message",
+            phase: "commentary",
+            messageId: MessageId.make("audit-commentary-2"),
+            text: "Checking Dagster runs...",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: DateTime.makeUnsafe(time(5)),
+            completedAt: DateTime.makeUnsafe(time(5)),
+            updatedAt: DateTime.makeUnsafe(time(5)),
+          },
+        },
+      },
+      {
+        kind: "work",
+        id: "audit-work-2",
+        createdAt: time(6),
+        entry: {
+          id: "audit-work-2",
+          runId: commentaryOnlyRun,
+          createdAt: time(6),
+          label: "Ran audit check",
+          command: "audit",
+          tone: "tool",
+          toolLifecycleStatus: "completed",
+        },
+      },
+    ];
+
+    const collapsed = deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: null,
+      isBot: true,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(collapsed.map((row) => row.id)).toEqual([`quiet-runs:${commentaryThenNoReplyRun}`]);
+    expect(collapsed[0]).toMatchObject({
+      kind: "quiet-runs",
+      count: 2,
+      runIds: [commentaryThenNoReplyRun, commentaryOnlyRun],
+      expanded: false,
+    });
+  });
 });
 
 describe("isTimelineMinimapTurnVisible", () => {

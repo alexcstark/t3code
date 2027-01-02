@@ -69,6 +69,12 @@ describe("projectThreadAwarenessV2", () => {
         thread: { ...input.thread, latestRunQuiet: true },
       }),
     ).toBeNull();
+    expect(
+      projectThreadAwarenessV2({
+        ...input,
+        thread: { ...input.thread, status: "failed", latestRunQuiet: true },
+      }),
+    ).toBeNull();
   });
 
   it.each([

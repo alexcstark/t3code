@@ -8424,7 +8424,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const loudRunId = RunId.make("run:quiet-bot:1");
         const emptyQuietRunId = RunId.make("run:quiet-bot:2");
         const tokenQuietRunId = RunId.make("run:quiet-bot:3");
+        const commentaryThenQuietRunId = RunId.make("run:quiet-bot:3b");
+        const commentaryOnlyQuietRunId = RunId.make("run:quiet-bot:3c");
+        const formattedTokenQuietRunId = RunId.make("run:quiet-bot:3d");
+        const steeredFinalThenQuietRunId = RunId.make("run:quiet-bot:3e");
         const sentMessageRunId = RunId.make("run:quiet-bot:4");
+        const failedRunId = RunId.make("run:quiet-bot:5");
+        const postFailureQuietRunId = RunId.make("run:quiet-bot:6");
+        const t4b = DateTime.makeUnsafe("2026-09-01T10:11:00.000Z");
+        const t4c = DateTime.makeUnsafe("2026-09-01T10:12:00.000Z");
+        const t4d = DateTime.makeUnsafe("2026-09-01T10:13:00.000Z");
+        const t4e = DateTime.makeUnsafe("2026-09-01T10:14:00.000Z");
+        const t6 = DateTime.makeUnsafe("2026-09-01T10:20:00.000Z");
+        const t7 = DateTime.makeUnsafe("2026-09-01T10:25:00.000Z");
 
         yield* projectionStore.apply({
           id: EventId.make("event:quiet-bot:thread"),
@@ -8663,6 +8675,362 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
         ]);
 
+        // 4b. Multi-step run with intermediate commentary before tools and final NO_REPLY stays quiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run3b"),
+          type: "run.created",
+          threadId,
+          runId: commentaryThenQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:3b"),
+          driver,
+          occurredAt: t4b,
+          payload: {
+            id: commentaryThenQuietRunId,
+            threadId,
+            ordinal: 4,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user3b"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t4b,
+            startedAt: t4b,
+            completedAt: t4b,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg3b-commentary"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t4b,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant3b-commentary"),
+            threadId,
+            runId: commentaryThenQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "Checking Datamonger and Dagster logs...",
+            attachments: [],
+            streaming: false,
+            createdAt: t4b,
+            updatedAt: t4b,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:item3b-commentary"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t4b,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:assistant3b-commentary"),
+            threadId,
+            runId: commentaryThenQuietRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "assistant_message",
+            messageId: MessageId.make("message:quiet-bot:assistant3b-commentary"),
+            text: "Checking Datamonger and Dagster logs...",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: t4b,
+            completedAt: t4b,
+            updatedAt: t4b,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg3b-final"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t4b,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant3b-final"),
+            threadId,
+            runId: commentaryThenQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "NO_REPLY",
+            attachments: [],
+            streaming: false,
+            createdAt: t4b,
+            updatedAt: t4b,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:item3b-final"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t4b,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:assistant3b-final"),
+            threadId,
+            runId: commentaryThenQuietRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            type: "assistant_message",
+            messageId: MessageId.make("message:quiet-bot:assistant3b-final"),
+            text: "NO_REPLY",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: t4b,
+            completedAt: t4b,
+            updatedAt: t4b,
+          },
+        });
+        const afterCommentaryThenQuiet = yield* readShells;
+        assert.deepStrictEqual(afterCommentaryThenQuiet.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+        ]);
+        assert.isTrue(afterCommentaryThenQuiet.awarenessQuiet);
+
+        // 4c. Commentary-only run (e.g. Codex phase: "commentary" with empty suppressed final answer) stays quiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run3c"),
+          type: "run.created",
+          threadId,
+          runId: commentaryOnlyQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:3c"),
+          driver,
+          occurredAt: t4c,
+          payload: {
+            id: commentaryOnlyQuietRunId,
+            threadId,
+            ordinal: 5,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user3c"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t4c,
+            startedAt: t4c,
+            completedAt: t4c,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg3c-commentary"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t4c,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant3c-commentary"),
+            threadId,
+            runId: commentaryOnlyQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "Checking Dagster runs...",
+            attachments: [],
+            streaming: false,
+            createdAt: t4c,
+            updatedAt: t4c,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:item3c-commentary"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t4c,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:assistant3c-commentary"),
+            threadId,
+            runId: commentaryOnlyQuietRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "assistant_message",
+            phase: "commentary",
+            messageId: MessageId.make("message:quiet-bot:assistant3c-commentary"),
+            text: "Checking Dagster runs...",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: t4c,
+            completedAt: t4c,
+            updatedAt: t4c,
+          },
+        });
+        const afterCommentaryOnly = yield* readShells;
+        assert.deepStrictEqual(afterCommentaryOnly.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+        ]);
+
+        // 4d. Formatted NO_REPLY token (markdown/punctuation) also stays quiet.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run3d"),
+          type: "run.created",
+          threadId,
+          runId: formattedTokenQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:3d"),
+          driver,
+          occurredAt: t4d,
+          payload: {
+            id: formattedTokenQuietRunId,
+            threadId,
+            ordinal: 6,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user3d"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t4d,
+            startedAt: t4d,
+            completedAt: t4d,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg3d"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t4d,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant3d"),
+            threadId,
+            runId: formattedTokenQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "`NO_REPLY`.",
+            attachments: [],
+            streaming: false,
+            createdAt: t4d,
+            updatedAt: t4d,
+          },
+        });
+        const afterFormattedToken = yield* readShells;
+        assert.deepStrictEqual(afterFormattedToken.shells, [
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+          { latestRunId: loudRunId, latestRunQuiet: true, activeRunId: null, status: "completed" },
+        ]);
+
+        // 4e. An explicit final_answer with real text keeps the run loud even if a steered follow-up says NO_REPLY.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run3e"),
+          type: "run.created",
+          threadId,
+          runId: steeredFinalThenQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:3e"),
+          driver,
+          occurredAt: t4e,
+          payload: {
+            id: steeredFinalThenQuietRunId,
+            threadId,
+            ordinal: 7,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user3e"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t4e,
+            startedAt: t4e,
+            completedAt: t4e,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:item3e-final1"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t4e,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:assistant3e-final1"),
+            threadId,
+            runId: steeredFinalThenQuietRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "assistant_message",
+            phase: "final_answer",
+            messageId: MessageId.make("message:quiet-bot:assistant3e-final1"),
+            text: "Found 2 reference conflicts on #936.",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: t4e,
+            completedAt: t4e,
+            updatedAt: t4e,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:item3e-final2"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: t4e,
+          payload: {
+            id: TurnItemId.make("item:quiet-bot:assistant3e-final2"),
+            threadId,
+            runId: steeredFinalThenQuietRunId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            type: "assistant_message",
+            phase: "final_answer",
+            messageId: MessageId.make("message:quiet-bot:assistant3e-final2"),
+            text: "NO_REPLY",
+            streaming: false,
+            status: "completed",
+            title: null,
+            startedAt: t4e,
+            completedAt: t4e,
+            updatedAt: t4e,
+          },
+        });
+        const afterSteeredFinal = yield* readShells;
+        assert.deepStrictEqual(afterSteeredFinal.shells, [
+          {
+            latestRunId: steeredFinalThenQuietRunId,
+            latestRunQuiet: false,
+            activeRunId: null,
+            status: "completed",
+          },
+          {
+            latestRunId: steeredFinalThenQuietRunId,
+            latestRunQuiet: false,
+            activeRunId: null,
+            status: "completed",
+          },
+        ]);
+
         // 5. A run that speaks via send_to_user counts as user-facing output and clears latestRunQuiet.
         yield* projectionStore.apply({
           id: EventId.make("event:quiet-bot:run4"),
@@ -8675,7 +9043,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           payload: {
             id: sentMessageRunId,
             threadId,
-            ordinal: 4,
+            ordinal: 8,
             providerInstanceId,
             modelSelection,
             providerThreadId: null,
@@ -8732,6 +9100,96 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           },
         ]);
         assert.isFalse(afterSentMessage.awarenessQuiet);
+
+        // 6. A quiet completed run after an earlier failed run clears stale failed status so it does not re-alert.
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run5-failed"),
+          type: "run.created",
+          threadId,
+          runId: failedRunId,
+          nodeId: NodeId.make("node:quiet-bot:5"),
+          driver,
+          occurredAt: t6,
+          payload: {
+            id: failedRunId,
+            threadId,
+            ordinal: 9,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user5"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "failed",
+            requestedAt: t6,
+            startedAt: t6,
+            completedAt: t6,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:run6-quiet"),
+          type: "run.created",
+          threadId,
+          runId: postFailureQuietRunId,
+          nodeId: NodeId.make("node:quiet-bot:6"),
+          driver,
+          occurredAt: t7,
+          payload: {
+            id: postFailureQuietRunId,
+            threadId,
+            ordinal: 10,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make("message:quiet-bot:user6"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: t7,
+            startedAt: t7,
+            completedAt: t7,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        yield* projectionStore.apply({
+          id: EventId.make("event:quiet-bot:msg6-quiet"),
+          type: "message.updated",
+          threadId,
+          occurredAt: t7,
+          payload: {
+            createdBy: "agent",
+            creationSource: "provider",
+            id: MessageId.make("message:quiet-bot:assistant6"),
+            threadId,
+            runId: postFailureQuietRunId,
+            nodeId: null,
+            role: "assistant",
+            text: "NO_REPLY",
+            attachments: [],
+            streaming: false,
+            createdAt: t7,
+            updatedAt: t7,
+          },
+        });
+        const afterPostFailureQuiet = yield* readShells;
+        assert.deepStrictEqual(afterPostFailureQuiet.shells, [
+          {
+            latestRunId: null,
+            latestRunQuiet: true,
+            activeRunId: null,
+            status: "idle",
+          },
+          {
+            latestRunId: null,
+            latestRunQuiet: true,
+            activeRunId: null,
+            status: "idle",
+          },
+        ]);
+        assert.isTrue(afterPostFailureQuiet.awarenessQuiet);
       }),
   );
 

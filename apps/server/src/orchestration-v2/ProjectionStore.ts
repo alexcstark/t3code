@@ -1,8 +1,8 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
-  isQuietBotResponseText,
+  botRunHasUserFacingOutput,
+  QUIET_BOT_REPLY_DECORATION_CHARS,
   QUIET_BOT_REPLY_TOKEN,
-  turnItemCountsAsBotOutput,
 } from "@t3tools/shared/quietBotResponse";
 import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
@@ -1928,11 +1928,14 @@ export function threadShellFromProjection(
     projection.turnItems,
     providerSession?.lastError ?? null,
   );
-  const latestRun = usageLimitRun ?? latestUnheldRun(presentedRuns);
+  const presentedLatestRun = usageLimitRun ?? latestUnheldRun(presentedRuns);
   const latestRunQuiet =
     usageLimitRun === null &&
     newestUnheldRun !== null &&
     isQuietCompletedBotRunForShell(newestUnheldRun, projection);
+  // A quiet successful bot run supersedes an earlier failure so bots and alerts stay quiet.
+  const latestRun =
+    latestRunQuiet && presentedLatestRun?.status === "failed" ? null : presentedLatestRun;
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -2142,19 +2145,10 @@ function isQuietCompletedBotRunForShell(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages" | "turnItems">,
 ): boolean {
   if (projection.thread.bot === undefined || run.status !== "completed") return false;
-  if (
-    projection.messages.some(
-      (message) =>
-        message.runId === run.id &&
-        message.role === "assistant" &&
-        !isQuietBotResponseText(message.text),
-    )
-  ) {
-    return false;
-  }
-  return !projection.turnItems.some(
-    (item) => item.runId === run.id && turnItemCountsAsBotOutput(item),
-  );
+  return !botRunHasUserFacingOutput({
+    messages: projection.messages.filter((message) => message.runId === run.id),
+    turnItems: projection.turnItems.filter((item) => item.runId === run.id),
+  });
 }
 
 const BACKGROUND_WAKE_SOURCE_KINDS = new Set(["background_task", "command", "monitor"]);
@@ -8514,13 +8508,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
       )`;
     };
+    const jsWhitespaceChars = sql`char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195,
+      8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)`;
     const trimmedJsWhitespace = (expr: Statement.Fragment) => sql`trim(
       coalesce(${expr}, ''),
-      char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195,
-        8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)
+      ${jsWhitespaceChars}
     )`;
+    const trimmedQuietBotToken = (expr: Statement.Fragment) => sql`trim(
+      coalesce(${expr}, ''),
+      ${jsWhitespaceChars} || ${QUIET_BOT_REPLY_DECORATION_CHARS}
+    )`;
+    const isLoudQuietBotAssistantPayload = (alias: string) => {
+      const row = sql.literal(alias);
+      return sql`(
+        COALESCE(json_array_length(json_extract(${row}.payload_json, '$.attachments')), 0) > 0
+        OR (
+          ${trimmedJsWhitespace(sql`json_extract(${row}.payload_json, '$.text')`)} <> ''
+          AND ${trimmedQuietBotToken(sql`json_extract(${row}.payload_json, '$.text')`)} <> ${QUIET_BOT_REPLY_TOKEN}
+        )
+      )`;
+    };
 
-    // Mirrors isQuietCompletedBotRunForShell.
+    // Mirrors isQuietCompletedBotRunForShell / botRunHasUserFacingOutput.
     const isQuietCompletedBotShellRun = (alias: string) => {
       const run = sql.literal(alias);
       return sql`(
@@ -8531,22 +8540,52 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             AND json_extract(bot_thread.payload_json, '$.bot') IS NOT NULL
         )
         AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_messages bot_msg
-          WHERE bot_msg.thread_id = ${run}.thread_id AND bot_msg.run_id = ${run}.run_id
-            AND bot_msg.role = 'assistant'
-            AND ${trimmedJsWhitespace(sql`json_extract(bot_msg.payload_json, '$.text')`)} <> ''
-            AND ${trimmedJsWhitespace(sql`json_extract(bot_msg.payload_json, '$.text')`)} <> ${QUIET_BOT_REPLY_TOKEN}
+          SELECT 1 FROM orchestration_v2_projection_turn_items explicit_reply
+          WHERE explicit_reply.thread_id = ${run}.thread_id AND explicit_reply.run_id = ${run}.run_id
+            AND explicit_reply.type = 'assistant_message'
+            AND (
+              json_extract(explicit_reply.payload_json, '$.phase') = 'final_answer'
+              OR json_extract(explicit_reply.payload_json, '$.delivery') = 'async'
+            )
+            AND ${isLoudQuietBotAssistantPayload("explicit_reply")}
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items last_assistant
+          WHERE last_assistant.turn_item_id = (
+            SELECT candidate_item.turn_item_id
+            FROM orchestration_v2_projection_turn_items candidate_item
+            WHERE candidate_item.thread_id = ${run}.thread_id AND candidate_item.run_id = ${run}.run_id
+              AND candidate_item.type = 'assistant_message'
+            ORDER BY candidate_item.ordinal DESC, candidate_item.turn_item_id DESC
+            LIMIT 1
+          )
+            AND COALESCE(json_extract(last_assistant.payload_json, '$.phase'), '') <> 'commentary'
+            AND ${isLoudQuietBotAssistantPayload("last_assistant")}
+        )
+        AND (
+          EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_turn_items any_assistant
+            WHERE any_assistant.thread_id = ${run}.thread_id AND any_assistant.run_id = ${run}.run_id
+              AND any_assistant.type = 'assistant_message'
+          )
+          OR NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_messages last_msg
+            WHERE last_msg.message_id = (
+              SELECT candidate_msg.message_id
+              FROM orchestration_v2_projection_messages candidate_msg
+              WHERE candidate_msg.thread_id = ${run}.thread_id AND candidate_msg.run_id = ${run}.run_id
+                AND candidate_msg.role = 'assistant'
+              ORDER BY candidate_msg.created_at DESC, candidate_msg.message_id DESC
+              LIMIT 1
+            )
+              AND ${isLoudQuietBotAssistantPayload("last_msg")}
+          )
         )
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items bot_item
           WHERE bot_item.thread_id = ${run}.thread_id AND bot_item.run_id = ${run}.run_id
             AND (
-              (
-                bot_item.type = 'assistant_message'
-                AND ${trimmedJsWhitespace(sql`json_extract(bot_item.payload_json, '$.text')`)} <> ''
-                AND ${trimmedJsWhitespace(sql`json_extract(bot_item.payload_json, '$.text')`)} <> ${QUIET_BOT_REPLY_TOKEN}
-              )
-              OR bot_item.type IN (
+              bot_item.type IN (
                 'proposed_plan',
                 'error',
                 'approval_request',
@@ -9432,6 +9471,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ? null
                 : DateTime.makeUnsafe(row.blocking_run_completed_at);
           }
+        }
+        // A quiet successful bot run supersedes an earlier failure so bots and alerts stay quiet.
+        if (latestRunQuiet && latestRunStatus === "failed") {
+          terminalFailureItem = null;
+          latestRunId = null;
+          latestRunStatus = "idle";
+          latestRunRequestedAt = null;
+          latestRunStartedAt = null;
+          latestRunCompletedAt = null;
+          latestRunStopRequested = false;
+          latestRunBackgroundWake = false;
         }
         const pendingBackgroundTasks = [
           ...derivePendingBackgroundWork({

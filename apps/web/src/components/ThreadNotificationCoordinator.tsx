@@ -349,6 +349,7 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveSidebarThreadStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+      if (rawThread.latestRunQuiet === true && status === "failed") status = "ready";
       const needsAttention =
         status === "input" ||
         status === "request" ||
