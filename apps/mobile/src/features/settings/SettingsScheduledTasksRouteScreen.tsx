@@ -139,6 +139,10 @@ function describeSchedule(
   }
   if (task.schedule.type === "interval")
     return formatScheduledTaskInterval(task.schedule.everyMs, resolve);
+  if (task.schedule.type === "cron") {
+    const zone = scheduleTimeZoneLabel(task.schedule.timezone ?? timeZone, task.nextRunAt);
+    return zone === undefined ? task.schedule.expression : `${task.schedule.expression} ${zone}`;
+  }
   const days = task.schedule.weekdays?.length
     ? repeatLabel(task.schedule.weekdays, resolve, locale)
     : resolve(msg("Every day"));
@@ -787,8 +791,9 @@ function TaskForm({
     !tasks.data.tasks.some((task) => task.id === draft.task?.id);
   const savedSchedule = draft.task?.schedule;
   const runAtZone = scheduleTimeZoneLabel(
-    (savedSchedule?.type === "fixed_time" ? savedSchedule.timezone : undefined) ??
-      tasks.data?.timeZone,
+    (savedSchedule?.type === "fixed_time" || savedSchedule?.type === "cron"
+      ? savedSchedule.timezone
+      : undefined) ?? tasks.data?.timeZone,
   );
   const environmentUnavailable = !availableTargets.some(
     (target) => target.environmentId === environmentId,
@@ -1157,6 +1162,7 @@ function TaskForm({
               variant="card"
               options={[
                 { value: "fixed_time", label: gt("At a time") },
+                { value: "cron", label: gt("Cron") },
                 // Older servers reject one-time schedules on save.
                 ...(offersOnce || draft.schedule.mode === "once"
                   ? [
@@ -1284,6 +1290,18 @@ function TaskForm({
                 }}
               />
             </>
+          ) : draft.schedule.mode === "cron" ? (
+            <FormField
+              label={gt("Cron")}
+              value={draft.schedule.cronExpression}
+              placeholder="0 6-16/2 * * 1-5"
+              onChange={(cronExpression) =>
+                setDraft((current) => ({
+                  ...current,
+                  schedule: { ...current.schedule, cronExpression },
+                }))
+              }
+            />
           ) : draft.schedule.mode === "webhook" && webhookDenial !== undefined && draft.enabled ? (
             <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
               {gt("{reason} Switch the task to a timer, or turn it off, to save it.", {
@@ -1469,7 +1487,7 @@ function TaskForm({
             />
           </View>
         </SettingsSection>
-        {draft.schedule.mode === "fixed_time" ? (
+        {draft.schedule.mode === "fixed_time" || draft.schedule.mode === "cron" ? (
           <Text className="px-2 text-sm text-foreground-muted">
             <T>Time uses the environment's time zone, which may differ from your phone's.</T>
           </Text>

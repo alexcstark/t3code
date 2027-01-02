@@ -127,7 +127,11 @@ function DefinitionPreview({ definition }: { definition: BotDefinition }) {
                   ]
                     .filter(Boolean)
                     .join(" · ")
-                : gt("Every {minutes} minutes", { minutes: routine.schedule.everyMs / 60000 })}
+                : routine.schedule.type === "cron"
+                  ? [routine.schedule.expression, routine.schedule.timezone]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : gt("Every {minutes} minutes", { minutes: routine.schedule.everyMs / 60000 })}
             {routine.session ? " · " + gt("Fresh session") : ""}
           </span>
           {routine.schedule.type === "webhook" ? (
@@ -242,7 +246,9 @@ export default function BotGitDialog({ project, thread, close, openThread }: Pro
   const wrongZone =
     !storesZones &&
     remote?.definition.routines.some(
-      (r) => r.schedule.type === "fixed_time" && r.schedule.timezone !== timezone,
+      (r) =>
+        (r.schedule.type === "fixed_time" || r.schedule.type === "cron") &&
+        r.schedule.timezone !== timezone,
     );
   const memories = remote ? importedBotMemories(bot, remote.definition.memories) : [];
   const overflow = memories.length > BOT_MEMORY_LIMIT;

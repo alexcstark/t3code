@@ -447,6 +447,23 @@ it("appends the server zone only to fixed-time schedule labels", () => {
   expect(scheduleLabel({ type: "webhook", signature: null }, "24-hour", "Etc/UTC")).toBe(
     "On webhook",
   );
+  expect(
+    scheduleLabel({ type: "cron", expression: "0 6-16/2 * * 1-5", timezone: "Etc/UTC" }, "24-hour"),
+  ).toBe("0 6-16/2 * * 1-5 UTC");
+});
+
+it("round trips cron schedules through taskToDraft and scheduleFromDraft", () => {
+  const draft = taskToDraft({
+    ...legacyTask,
+    schedule: { type: "cron", expression: "0 8,11,14,17 * * 1-5", timezone: "America/Los_Angeles" },
+  });
+  expect(draft.scheduleMode).toBe("cron");
+  expect(draft.cronExpression).toBe("0 8,11,14,17 * * 1-5");
+  expect(scheduleFromDraft(draft)).toEqual({
+    type: "cron",
+    expression: "0 8,11,14,17 * * 1-5",
+  });
+  expect(scheduleFromDraft({ ...draft, cronExpression: "invalid cron" })).toBeNull();
 });
 
 it("shows schedule times in the Time format setting", () => {

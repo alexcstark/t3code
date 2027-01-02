@@ -21,7 +21,7 @@ function scheduleForGit(
   schedule: Exclude<ScheduledTask["schedule"], { type: "once" }>,
   timezone: string,
 ): Routine["schedule"] {
-  if (schedule.type === "fixed_time")
+  if (schedule.type === "fixed_time" || schedule.type === "cron")
     return { ...schedule, timezone: schedule.timezone ?? timezone };
   if (schedule.type === "interval") return schedule;
   const { signature, maxDeliveryAgeMinutes, dedupe, filters } = schedule;

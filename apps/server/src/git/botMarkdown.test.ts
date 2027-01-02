@@ -53,6 +53,49 @@ routines:
     expect(parseBotMarkdown(renderBotMarkdown(definition), "reviewer.md")).toEqual(definition);
   });
 
+  it("round trips full 5-field cron routines while preserving fixed_time for simple single-time crons", () => {
+    const definition = parseBotMarkdown(
+      file(`routines:
+  - id: simple
+    name: Simple
+    cron: "5 9 * * 1-5"
+    timezone: America/Los_Angeles
+    prompt: Morning check.
+  - id: multi-hour
+    name: Multi Hour
+    cron: "0 6-16/2 * * 1-5"
+    timezone: America/Los_Angeles
+    prompt: Active hours sweep.
+  - id: monthly
+    name: Monthly
+    cron: "*/15 8,12 1,15 JAN-MAR MON-FRI"
+    timezone: UTC
+    prompt: Full 5-field cron.`),
+      "reviewer.md",
+    );
+    expect(definition.routines.map((r) => r.schedule)).toEqual([
+      {
+        type: "fixed_time",
+        timeOfDay: "09:05",
+        weekdays: [1, 2, 3, 4, 5],
+        timezone: "America/Los_Angeles",
+      },
+      {
+        type: "cron",
+        expression: "0 6-16/2 * * 1-5",
+        timezone: "America/Los_Angeles",
+      },
+      {
+        type: "cron",
+        expression: "*/15 8,12 1,15 JAN-MAR MON-FRI",
+        timezone: "UTC",
+      },
+    ]);
+    const rendered = renderBotMarkdown(definition);
+    expect(rendered).toContain("cron: 0 6-16/2 * * 1-5");
+    expect(parseBotMarkdown(rendered, "reviewer.md")).toEqual(definition);
+  });
+
   it("round trips webhook routines and fresh sessions", () => {
     const definition = parseBotMarkdown(
       file(`routines:

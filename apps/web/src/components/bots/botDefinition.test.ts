@@ -96,6 +96,24 @@ describe("Bot routines in Git", () => {
     expect(zones).toEqual(["America/Los_Angeles", "UTC"]);
   });
 
+  it("keeps cron schedules and their time zones in both directions", () => {
+    const schedule = {
+      type: "cron",
+      expression: "0 6-16/2 * * 1-5",
+      timezone: "America/Los_Angeles",
+    } as const;
+    expect(scheduleForTask(schedule, undefined)).toEqual(schedule);
+    expect(
+      definitionFor([
+        task("own", { schedule }),
+        task("server", {
+          title: "Server",
+          schedule: { type: "cron", expression: "*/30 * * * *" },
+        }),
+      ]).routines.map((r) => r.schedule),
+    ).toEqual([schedule, { type: "cron", expression: "*/30 * * * *", timezone: "UTC" }]);
+  });
+
   it("clears webhook settings that were removed from the file", () => {
     expect(scheduleForTask({ type: "webhook", signature }, undefined)).toEqual({
       type: "webhook",
