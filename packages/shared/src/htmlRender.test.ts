@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  HTML_RENDER_THEME_GUIDE,
   injectHtmlRenderBootstrap,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
@@ -76,6 +77,21 @@ describe("injectHtmlRenderBootstrap", () => {
       injected.indexOf("<html><head>"),
     );
     expect(injected).toContain('<meta name="viewport" content="width=device-width');
+  });
+
+  it("tells agents to paint text with foreground tokens, not surfaces", () => {
+    expect(HTML_RENDER_THEME_GUIDE).toContain("--muted-foreground");
+    expect(HTML_RENDER_THEME_GUIDE).toContain("surfaces or lines, not text");
+  });
+
+  it("repairs text painted with a surface token", () => {
+    const injected = injectHtmlRenderBootstrap(
+      "<!doctype html><html><head></head><body><p style='color:var(--muted)'>axis</p></body></html>",
+    );
+    const script = injected.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toContain("--muted-foreground");
+    expect(script).toContain("data-t3-ink");
+    expect(() => new Function(script ?? "")).not.toThrow();
   });
 });
 
